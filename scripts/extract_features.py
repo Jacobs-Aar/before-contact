@@ -1,12 +1,15 @@
 #!/usr/bin/env python
-"""Cache frozen image-encoder features for hand and candidate-object crops.
+"""Cache frozen image-encoder features for the RGB stream.
 
-For every frame of every preprocessed sequence this writes one feature vector
-for the hand crop and one per candidate object, so RGB models train from the
-cache without touching images again.
+For every frame up to shortly after contact this stores one feature vector for
+the whole frame and one per candidate-object crop, each for the original image
+and for its left-right mirror, so RGB models train from the cache.
 
     python scripts/extract_features.py
     python scripts/extract_features.py rgb.encoder=dinov2_vits14
+
+Output: data/features/<encoder>/<serial>/<subject>__<sequence>.npz with
+    frame, frame_flip [T, F]      obj, obj_flip [T, N, F]      (float16)
 """
 from __future__ import annotations
 
@@ -21,7 +24,7 @@ from tqdm import tqdm
 from before_contact import dexycb
 from before_contact.config import load_config
 from before_contact.data import feature_path
-from before_contact.preprocess import load_records
+from before_contact.preprocess import last_needed_frame, load_records
 
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 STD = np.array([0.229, 0.224, 0.225], np.float32)
@@ -41,21 +44,24 @@ def build_encoder(name: str) -> torch.nn.Module:
     return model.eval()
 
 
+def _prepare(img: Image.Image) -> np.ndarray:
+    x = np.asarray(img.resize((SIZE, SIZE), Image.BILINEAR), np.float32) / 255.0
+    return ((x - MEAN) / STD).transpose(2, 0, 1)
+
+
 def square_crop(img: Image.Image, box: np.ndarray, scale: float) -> np.ndarray:
     """Square crop around a box (x0, y0, x1, y1), zero-padded outside the image, as normalised CHW."""
     cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     half = max(box[2] - box[0], box[3] - box[1], 32.0) * scale / 2
-    crop = img.crop((round(cx - half), round(cy - half), round(cx + half), round(cy + half)))
-    x = np.asarray(crop.resize((SIZE, SIZE), Image.BILINEAR), np.float32) / 255.0
-    return ((x - MEAN) / STD).transpose(2, 0, 1)
+    return _prepare(img.crop((round(cx - half), round(cy - half), round(cx + half), round(cy + half))))
 
 
 class CropDataset(Dataset):
-    """Item = all crops of one frame: [1 + N, 3, 224, 224] (hand first; zeros if the hand is not visible)."""
+    """Item = all views of one frame: [1 + N, 3, 224, 224], whole frame first."""
 
-    def __init__(self, records: list[dict], root: str, scale: float):
+    def __init__(self, records: list[dict], root: str, scale: float, last: list[int]):
         self.records, self.root, self.scale = records, root, scale
-        self.index = [(r, t) for r, rec in enumerate(records) for t in range(rec["num_frames"])]
+        self.index = [(r, t) for r, n in enumerate(last) for t in range(n + 1)]
 
     def __len__(self) -> int:
         return len(self.index)
@@ -64,13 +70,9 @@ class CropDataset(Dataset):
         r, t = self.index[i]
         rec = self.records[r]
         img = Image.open(dexycb.color_path(self.root, rec["subject"], rec["sequence"], rec["serial"], t)).convert("RGB")
-        crops = np.zeros((1 + len(rec["ycb_ids"]), 3, SIZE, SIZE), np.float32)
-        if rec["hand_valid"][t]:
-            j = rec["joint_2d"][t]
-            crops[0] = square_crop(img, np.array([*j.min(0), *j.max(0)]), self.scale)
-        for n, box in enumerate(rec["obj_box"][t]):
-            crops[1 + n] = square_crop(img, box, self.scale)
-        return r, t, torch.from_numpy(crops)
+        # Crop at the first-frame boxes: per-frame object annotations leak the target (see data.freeze_objects).
+        views = [_prepare(img)] + [square_crop(img, box, self.scale) for box in rec["obj_box"][0]]
+        return r, t, torch.from_numpy(np.stack(views))
 
 
 def main() -> None:
@@ -84,36 +86,33 @@ def main() -> None:
 
     device = cfg["device"] if torch.cuda.is_available() else "cpu"
     encoder = build_encoder(encoder_name).to(device)
-    frames_per_batch = max(1, cfg["rgb"]["batch_size"] // 5)
-    loader = DataLoader(CropDataset(todo, cfg["data"]["root"], cfg["rgb"]["crop_scale"]), batch_size=frames_per_batch,
-                        num_workers=cfg["num_workers"], collate_fn=lambda b: b)
+    last = [last_needed_frame(r, cfg["contact"]["motion_threshold"]) for r in todo]
+    loader = DataLoader(CropDataset(todo, cfg["data"]["root"], cfg["rgb"]["crop_scale"], last),
+                        batch_size=max(1, cfg["rgb"]["batch_size"] // 10), num_workers=cfg["num_workers"],
+                        collate_fn=lambda b: b)
     buffers: dict[int, np.ndarray] = {}
-    filled: dict[int, int] = {}
-
-    def flush(r: int) -> None:
-        rec, feats = todo[r], buffers.pop(r)
-        feats[~rec["hand_valid"], 0] = 0  # no hand, no hand feature
-        path = feature_path(cfg["data"]["feature_dir"], encoder_name, rec)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp.npz")
-        np.savez(tmp, hand=feats[:, 0], obj=feats[:, 1:])
-        tmp.rename(path)
+    remaining = {r: n + 1 for r, n in enumerate(last)}
 
     with torch.no_grad():
         for batch in tqdm(loader, desc="features"):
-            crops = torch.cat([c for _, _, c in batch]).to(device)
+            views = torch.cat([v for _, _, v in batch]).to(device)
             with torch.autocast(device_type=device, enabled=device == "cuda"):
-                feats = encoder(crops).float().cpu().numpy().astype(np.float16)
+                # Mirroring a crop is the same as cropping the mirrored image at the mirrored box.
+                feats = torch.stack([encoder(views), encoder(views.flip(-1))], dim=1).float().cpu().numpy().astype(np.float16)
             offset = 0
-            for r, t, c in batch:
+            for r, t, v in batch:
                 if r not in buffers:
-                    buffers[r] = np.zeros((todo[r]["num_frames"], len(c), feats.shape[1]), np.float16)
-                    filled[r] = 0
-                buffers[r][t] = feats[offset:offset + len(c)]
-                offset += len(c)
-                filled[r] += 1
-                if filled[r] == todo[r]["num_frames"]:
-                    flush(r)
+                    buffers[r] = np.zeros((todo[r]["num_frames"], len(v), 2, feats.shape[-1]), np.float16)
+                buffers[r][t] = feats[offset:offset + len(v)]
+                offset += len(v)
+                remaining[r] -= 1
+                if remaining[r] == 0:
+                    f = buffers.pop(r)
+                    path = feature_path(cfg["data"]["feature_dir"], encoder_name, todo[r])
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = path.with_suffix(".tmp.npz")
+                    np.savez(tmp, frame=f[:, 0, 0], obj=f[:, 1:, 0], frame_flip=f[:, 0, 1], obj_flip=f[:, 1:, 1])
+                    tmp.rename(path)
     assert not buffers, "some sequences were not completed"
 
 

@@ -4,7 +4,7 @@
 The full release is 119 GB (8 cameras, RGB + depth). We only use RGB frames and
 labels from the selected camera(s), so each 12 GB subject archive is downloaded,
 filtered while extracting, and then deleted. One camera for all ten subjects
-ends up at roughly 9 GB on disk; peak usage is that plus one 12 GB archive.
+ends up at roughly 7 GB on disk per camera; peak usage is that plus one 12 GB archive.
 
 Examples
     python scripts/download_dexycb.py                       # everything, default camera

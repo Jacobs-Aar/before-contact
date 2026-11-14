@@ -74,12 +74,7 @@ def main() -> None:
         print(f"contact frame  min/5%/25%/50%/75%/95%/max: {q.tolist()}  (30 fps)")
         vis = (c - first_hand)[found & (first_hand >= 0)]
         q = np.percentile(vis, [0, 5, 25, 50, 75, 95, 100]).astype(int)
-        print(f"frames with hand visible before contact:   {q.tolist()}")
-        for h in cfg["sweep"]["horizons_ms"]:
-            hf = round(h * dexycb.FPS / 1000)
-            ok = found & (c - hf >= 0)
-            seen = np.mean([r["hand_valid"][ci - hf] for r, ci, o in zip(records, c, ok) if o])
-            print(f"horizon {h:4d} ms: {ok.sum()} usable samples, hand visible at cutoff in {100 * seen:.1f}%")
+        print(f"frames with a hand annotation before contact: {q.tolist()}")
 
 
 if __name__ == "__main__":

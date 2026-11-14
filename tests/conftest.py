@@ -6,6 +6,7 @@ from PIL import Image
 
 from before_contact import dexycb
 from before_contact.config import load_config
+from before_contact.data import pose_path
 from before_contact.preprocess import process_sequence, record_path
 
 SERIAL = dexycb.DEFAULT_SERIAL
@@ -70,7 +71,8 @@ def workspace(tmp_path_factory):
     cfg = load_config([])
     cfg["data"].update(root=str(root), processed_dir=str(base / "processed"), feature_dir=str(base / "features"))
     cfg.update(out_dir=str(base / "runs"), results_dir=str(base / "results"), device="cpu", num_workers=0)
-    cfg["split"]["protocol"] = "seen_subjects"
+    cfg["data"].update(pose_dir=str(base / "pose"), serials=[SERIAL])
+    cfg["split"]["protocol"] = "runs_only"
     points = {i: dexycb.load_model_points(root, i) for i in dexycb.YCB_CLASSES}
     intr = dexycb.load_intrinsics(root, SERIAL)
     for i, (subject, sequence) in enumerate(dexycb.list_sequences(root)):
@@ -78,4 +80,15 @@ def workspace(tmp_path_factory):
         out = record_path(cfg["data"]["processed_dir"], SERIAL, subject, sequence)
         out.parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(out, **rec)
+        # Stand-in for the body-pose detector: the right wrist follows the hand (and is seen two
+        # frames before the hand annotation starts); the other five joints stay put.
+        arm = np.zeros((T, 6, 3), np.float32)
+        arm[:, :, :2] = [[250, 60], [390, 60], [240, 130], [400, 130], [230, 200], [410, 200]]
+        arm[:, :, 2] = 5.0
+        first = int(np.argmax(rec["hand_valid"]))
+        arm[first:, 5, :2] = rec["joint_2d"][first:].mean(1)
+        arm[first - 2:first, 5, :2] = rec["joint_2d"][first].mean(0) + [[0, 16], [0, 8]]
+        out = pose_path(cfg["data"]["pose_dir"], rec)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(out, arm=arm, arm_valid=np.ones(T, bool))
     return cfg

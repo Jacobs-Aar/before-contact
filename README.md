@@ -4,152 +4,151 @@ CMU 16-824 (Visual Learning and Recognition) course project.
 Aaron Jacobs, Sijia Li, Soumya Teotia, Eric Zhu.
 
 **Question.** A person reaches toward a table with several objects on it. Using only a few
-video frames that end *before* the hand touches anything, can we tell which object they are
-going for? How does accuracy change as we (a) use fewer frames and (b) predict earlier?
-
-**Status.** The code is complete and has been run end to end on one DexYCB subject. The
-experiments in the proposal have not been run yet. See [Open decisions](#open-decisions-for-the-team)
-for what the team should agree on before running them.
+video frames from the early part of the reach, can we tell which object they are going for?
+How does accuracy change as we (a) use fewer frames and (b) answer earlier in the reach?
 
 ## What is in here
 
-| Proposal item | Where |
+| Piece | Where |
 |---|---|
-| DexYCB, one camera, clips cut off before contact | `scripts/download_dexycb.py`, `scripts/preprocess.py`, `before_contact/data.py` |
-| Small temporal model over hand keypoints that ranks candidate objects | `before_contact/models.py` |
-| Single-frame model | the same model with a frame budget of 1 |
-| Closest-object baseline (plus chance and a velocity-extrapolation baseline) | `before_contact/baselines.py` |
-| RGB features from a pretrained image encoder, alone and fused with keypoints | `scripts/extract_features.py`, `model.modality` |
-| Frame budget x how-early sweep | `scripts/run_sweep.py`, `scripts/summarize.py` |
+| DexYCB download that keeps only the cameras we use | `scripts/download_dexycb.py` |
+| Contact detection and per-recording records | `scripts/preprocess.py`, `before_contact/preprocess.py` |
+| Arm keypoints from an off-the-shelf body-pose detector | `scripts/extract_pose.py` |
+| Frozen image-encoder features | `scripts/extract_features.py` |
+| Reach-completion sampling, mirroring, feature construction | `before_contact/data.py` |
+| Candidate-ranking model (single-frame when the frame budget is 1) | `before_contact/models.py` |
+| Training-free baselines | `before_contact/baselines.py` |
+| Experiment grid, tables and figures | `scripts/run_sweep.py`, `scripts/summarize.py` |
 
-Not implemented (the "if time permits" items): highlighting the predicted object with a
-segmentation mask, the occluded-arm test, and the KIT Bimanual Actions dataset.
+Not implemented: highlighting the predicted object with a segmentation mask, the
+occluded-arm test, and the KIT Bimanual Actions dataset.
 
 ## Setup
 
 ```bash
 conda env create -f environment.yml      # Python 3.11, PyTorch, and this package
 conda activate before-contact
-pytest                                   # 8 tests on synthetic data, no download needed, ~5 s
+pytest                                   # tests on synthetic data, no download needed
 ```
 
-Hardware: everything fits comfortably on one 8 GB GPU (developed on an RTX 2080). The models
-are tiny and the image encoder is frozen and run once, so the whole grid takes hours, not days.
+Everything fits on one 8 GB GPU (developed on an RTX 2080).
 
 ## Running the experiments
 
 ```bash
-# 1. Data: ~120 GB of downloads in total, but only ~7 GB is kept (one camera, RGB + labels).
-#    Archives are fetched one subject at a time and deleted after extraction,
-#    so you need about 20 GB of free disk at the peak.
-python scripts/download_dexycb.py
+# 1. Data: ~120 GB of downloads in total, ~14 GB kept (two cameras, RGB + labels).
+#    Archives are fetched one subject at a time and deleted after extraction.
+python scripts/download_dexycb.py --serials 932122061900 932122062010
 
-# 2-5. Preprocess, cache RGB features, train the grid, make tables and figures.
+# 2. Everything else.
 bash scripts/run_all.sh
 ```
 
-`run_all.sh` is just these four steps, each of which can be rerun on its own and skips work
-that is already done:
+`run_all.sh` runs these steps; each can be rerun on its own and skips finished work:
 
-| Step | What it does | Time (RTX 2080, estimated for all 10 subjects) |
+| Step | What it does | Time on an RTX 2080, all 10 subjects, 2 cameras |
 |---|---|---|
-| `python scripts/preprocess.py` | Reads labels, finds the contact frame, writes one small record per sequence, prints timing statistics | ~1 min |
-| `python scripts/extract_features.py` | Runs the frozen image encoder on hand and object crops and caches the features | ~6 min |
-| `python scripts/run_sweep.py` | Trains 3 modalities x 5 frame budgets x 3 horizons x 3 seeds = 135 models, and evaluates the baselines | ~2-3 h |
-| `python scripts/summarize.py` | Writes `results/summary.csv`, `results/summary.md` and two figures | seconds |
+| `scripts/preprocess.py` | Reads labels, finds the contact frame, writes one small record per recording | ~2 min |
+| `scripts/extract_pose.py` | Runs Keypoint R-CNN and keeps shoulders, elbows and wrists | ~1.5 h |
+| `scripts/extract_features.py` | Runs the frozen image encoder on whole frames and object crops | ~7 min |
+| `scripts/run_sweep.py` | Trains 6 input types x 5 frame budgets x 3 seeds and evaluates the baselines | several hours |
+| `scripts/summarize.py` | Writes `results/summary.md`, `summary.csv` and figures | seconds |
 
 Other useful commands:
 
 ```bash
-python scripts/train.py sample.num_frames=4 sample.horizon_ms=400    # one configuration
-python scripts/visualize_sample.py sample.num_frames=4               # see exactly what the model sees
-python scripts/run_sweep.py model.kp_dim=3 out_dir=runs/kp3d results_dir=results/kp3d   # 3D keypoints
-python scripts/run_sweep.py model.temporal=transformer out_dir=runs/tf results_dir=results/tf
+python scripts/train.py model.modality=arm+hand sample.num_frames=4     # one configuration
+python scripts/visualize_sample.py sample.num_frames=4 0.3              # what the model sees at 30% of the reach
+python scripts/run_sweep.py split.train_serials='[932122061900]' out_dir=runs/xview results_dir=results/xview
+                                                                         # train on one camera, test on both
 ```
 
 Every setting lives in [`configs/default.yaml`](configs/default.yaml) and can be overridden on
 the command line as `section.key=value`.
 
-**Try it on one subject first** (a 12 GB download, about a minute of compute). It uses a
-within-subject split, so the numbers only show that the pipeline works:
+**One-subject smoke test** (a 12 GB download, a few minutes of compute; within-subject split,
+so the numbers only show that the pipeline works):
 
 ```bash
-python scripts/download_dexycb.py --subjects 1
+python scripts/download_dexycb.py --subjects 1 --serials 932122061900 932122062010
 bash scripts/run_all.sh --config configs/one_subject.yaml
 ```
 
 ## How the task is set up
 
 **Dataset.** [DexYCB](https://dex-ycb.github.io): 10 subjects x 100 recordings each, 30 fps,
-640x480. In each recording 3-5 YCB objects sit on a table and the subject picks up one of
-them. A "subject" archive is all recordings of one person. We use one of the eight cameras
-(`932122061900`, an elevated three-quarter view where the arm and all objects are visible).
+640x480. In each recording 3-5 YCB objects sit on a table and the subject picks one up. Each
+subject uses the right hand in about half the recordings and the left in the rest. We use the
+two elevated side cameras (`932122061900` and `932122062010`); each (recording, camera) pair
+is one sample.
 
 **Candidates and label.** The candidates are the objects on the table; the label is the one
-that gets picked up (`ycb_grasp_ind` in the dataset). Chance is about 25%.
+that gets picked up.
 
-**Contact time.** DexYCB does not annotate contact, so we derive it: the first frame where any
-hand joint is within 1 cm of the target object's surface (`contact.method: distance`). An
-alternative definition, the first frame the object moves, is available as `contact.method: motion`;
-on subject 1 it fires a median of 7 frames (~230 ms) later.
+**Contact.** DexYCB does not annotate contact. We define it as the first frame where any hand
+joint is within 1 cm of the target's surface (`contact.method`).
 
-**What the model sees.** For a horizon of *h* ms, the last observed frame is *h* ms before
-contact. The observation period is the 16 frames (0.53 s) ending there, and a frame budget of
-*K* means *K* frames spread evenly over that period. Nothing after the cutoff reaches a model or
-a baseline; a unit test corrupts all later frames and checks that no input changes.
+**Reach completion instead of time.** Reaches differ in speed by about 3x, so "200 ms before
+contact" is a different stage of a fast reach than of a slow one. Each recording therefore gets
+a progress axis: 0% at the first recorded frame (the arm starts moving within a frame or two
+of it) and 100% at contact. A model that must answer at 30% completion sees frames from the
+start up to 30% of the way to contact and nothing later. A frame budget of *K* means *K* frames
+spread evenly over that span.
 
-**Inputs.**
-- *Keypoints (`kp`)*: the 21 hand joints in the image, plus each candidate's position and size
-  relative to them.
-- *RGB (`rgb`)*: frozen ResNet-18 features of a crop around the hand and a crop around each
-  candidate, plus where those crops are in the image.
-- *Both (`kp+rgb`)*.
+**Inputs** (`model.modality`, combined with `+`):
+- `arm`: both shoulders, elbows and wrists from a body-pose detector, available from the first
+  frame. Both arms are given, so the model is not told which hand will reach.
+- `hand`: the dataset's 21 hand keypoints. These only begin once the reach is under way (they
+  exist at 57% of cutoffs at 10% completion and at all cutoffs from 40% on, in subject 1).
+- `rgb`: frozen ResNet-18 features of the whole frame and of a crop around each candidate.
+- `scene`: the candidate boxes only, with no view of the person. This is a control; see below.
 
 **Model.** For each candidate, a per-frame MLP followed by a GRU (or transformer, or mean
 pooling) over the *K* frames; one attention layer lets candidates compare against each other;
-a linear layer gives each candidate a score. 260k parameters with keypoints, 340k with both inputs.
+a linear layer scores each candidate. Roughly 0.3M parameters.
 
-**Evaluation.** Top-1 accuracy on held-out subjects (the DexYCB "s1" split: train on subjects
-1-6 and 10, validate on 7, test on 8-9). The epoch is chosen on validation accuracy. Every
-frame budget and horizon is evaluated on the same set of sequences.
+**Training.** Each model is trained once with a random cutoff per sample (10-90% completion)
+and tested at every 10% step, so a single run gives a full accuracy-versus-completion curve.
+Training samples are mirrored left-right with probability 0.5: keypoints, boxes and image
+features are all flipped together and left/right arm joints trade places.
 
-## What the one-subject run showed
+**Evaluation.** Two test sets, as accuracy over candidates:
+- `test`: subjects 8 and 9, never seen in training.
+- `test_seen`: 10% of the recordings of each training subject, held out.
+Another 10% of each training subject's recordings is the validation set used to pick the epoch.
 
-These come from subject 1 only (100 recordings) and are observations about the data, not
-results.
+## Two properties of DexYCB that matter for this task
 
-- **Reaches are short.** The hand is visible for a median of 22 frames (0.73 s) before contact,
-  and as few as 12. That is why the observation period defaults to 16 frames and the frame
-  budgets to 1/2/4/8/16 rather than the 4/8/16/32 in the proposal: with a 32-frame period most
-  of the frames would be from before the hand appears.
-- **100 ms before contact is nearly solved by geometry.** In 3D, "pick the closest object" was
-  right in all 20 test recordings at 100 ms (70% in 2D). At 400 ms it dropped to 45% in 3D and
-  20% in 2D, around chance. The interesting range is 200-400 ms; much longer horizons are not
-  available because the reaches are too short.
-- **The pipeline runs.** Download, preprocessing, feature extraction, a 12-model sweep and the
-  summary all completed; GPU memory use was negligible.
+Both were found while testing the pipeline and are handled in the code.
+
+1. **The object annotations give the answer away.** Distractor objects have exactly constant
+   annotated poses, while the target's annotated pose drifts by fractions of a millimetre from
+   the first frame, long before it is touched. On subject 1, "the object whose annotation moved"
+   is the target in 100% of recordings at 10% completion. We pin every object to its
+   first-frame pose (`data.freeze_objects`), which is physically accurate and removes the leak.
+   A unit test checks that no per-frame object annotation reaches a model.
+2. **Table layout alone predicts the target well above chance.** Targets were placed in a
+   smaller region of the table than distractors. A model that sees only the candidate boxes,
+   with no person in view, reached about 52% on an unseen subject in a four-subject check,
+   against 25% for uniform guessing. The `scene` model measures this and is the floor that an
+   early prediction has to beat; uniform chance is not.
 
 ## Open decisions for the team
 
-1. **Frame budgets.** Keep the data-driven 1/2/4/8/16 over a 16-frame period, or follow the
-   proposal's 4/8/16/32 (`sample.window_frames=32 sweep.num_frames='[4,8,16,32]'`)?
-2. **Ground-truth keypoints and object boxes.** Hand joints and object locations come from the
-   dataset annotations, not from a detector. That isolates the forecasting question, but a
-   deployed system would have noisier inputs. Running an off-the-shelf hand-pose model is a
-   possible extension.
-3. **2D or 3D keypoints.** The default is 2D, which is what a single RGB camera gives you. 3D
-   (`model.kp_dim=3`) is supported and makes the geometric baselines much stronger.
-4. **Contact definition and threshold** (see above).
-5. **Split.** With 200 test recordings from two subjects, a difference of a few points between
-   methods is within noise; three seeds are averaged by default. Adding cameras
-   (`data.serials`) multiplies the data at ~0.7 GB per subject per camera.
-6. **Image encoder.** ResNet-18 by default; `rgb.encoder=resnet50` or `dinov2_vits14` also work.
+1. **Ground-truth object boxes.** Object locations come from the dataset, not a detector.
+2. **Pose detector.** Keypoint R-CNN is the simple first choice. Its wrist lands a median of
+   about 5 pixels from the annotated wrist; a stronger detector may help early in the reach.
+3. **Where 0% is.** The first recorded frame by default; `reach.start` also offers the first
+   hand annotation or a detected motion onset.
+4. **Mirroring and the two cameras.** A mirrored view from one camera is not the same as the
+   other camera's view, so mirroring is used as augmentation rather than as a substitute.
+5. **Image encoder.** ResNet-18 by default; `rgb.encoder=resnet50` or `dinov2_vits14` also work.
 
 ## Repository layout
 
 ```
 before_contact/     library: dataset readers, preprocessing, samples, model, baselines, training
-scripts/            command-line entry points (download, preprocess, features, train, sweep, summarize)
+scripts/            command-line entry points
 configs/            default.yaml and a one-subject smoke-test config
 tests/              unit tests that build a small synthetic dataset in the DexYCB layout
 data/ runs/ results/   created locally, never committed

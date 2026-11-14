@@ -42,6 +42,12 @@ def contact_from_motion(pos: np.ndarray, threshold: float, run: int = 2) -> int:
     return first_sustained(np.linalg.norm(pos - rest, axis=-1) > threshold, run)
 
 
+def last_needed_frame(rec: dict, motion_threshold: float, margin: int = 3) -> int:
+    """Last frame worth running image models on: nothing after the object starts moving is ever observed."""
+    m = contact_from_motion(rec["obj_center_3d"][:, rec["target"]], motion_threshold)
+    return rec["num_frames"] - 1 if m < 0 else min(rec["num_frames"] - 1, m + margin)
+
+
 def process_sequence(
     root: str | Path,
     subject: str,
