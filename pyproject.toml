@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "before-contact"
+version = "0.1.0"
+description = "Early prediction of human-object interactions from sparse video frames (CMU 16-824 course project)"
+requires-python = ">=3.10"
+dependencies = [
+    "torch",
+    "torchvision",
+    "numpy",
+    "pyyaml",
+    "tqdm",
+    "pillow",
+    "gdown",
+    "matplotlib",
+    "pandas",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools]
+packages = ["before_contact"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,14 @@
+# data, features and experiment outputs are never committed
+/data/
+/runs/
+/results/
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+.vscode/
+.idea/
+*.swp
+.DS_Store

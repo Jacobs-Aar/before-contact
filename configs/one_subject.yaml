@@ -1,0 +1,15 @@
+# Quick end-to-end check when only one subject has been downloaded
+# (python scripts/download_dexycb.py --subjects 1). The split is by trial
+# within the subject because there are no held-out subjects to test on.
+# Numbers from this config are a sanity check, not results.
+split:
+  protocol: seen_subjects
+train:
+  epochs: 60
+  batch_size: 16
+sweep:
+  num_frames: [1, 8]
+  horizons_ms: [100, 400]
+  seeds: [0]
+out_dir: runs/one_subject
+results_dir: results/one_subject
