@@ -48,10 +48,10 @@ bash scripts/run_all.sh
 
 | Step | What it does | Time on an RTX 2080, all 10 subjects, 2 cameras |
 |---|---|---|
-| `scripts/preprocess.py` | Reads labels, finds the contact frame, writes one small record per recording | ~2 min |
+| `scripts/preprocess.py` | Reads labels, finds the contact frame, writes one small record per recording | ~1 min |
 | `scripts/extract_pose.py` | Runs Keypoint R-CNN and keeps shoulders, elbows and wrists | ~1.5 h |
 | `scripts/extract_features.py` | Runs the frozen image encoder on whole frames and object crops | ~7 min |
-| `scripts/run_sweep.py` | Trains 6 input types x 5 frame budgets x 3 seeds and evaluates the baselines | several hours |
+| `scripts/run_sweep.py` | Trains 6 input types x 5 frame budgets x 3 seeds and evaluates the baselines | ~40 min per seed |
 | `scripts/summarize.py` | Writes `results/summary.md`, `summary.csv` and figures | seconds |
 
 Other useful commands:
@@ -99,7 +99,8 @@ spread evenly over that span.
 - `arm`: both shoulders, elbows and wrists from a body-pose detector, available from the first
   frame. Both arms are given, so the model is not told which hand will reach.
 - `hand`: the dataset's 21 hand keypoints. These only begin once the reach is under way (they
-  exist at 57% of cutoffs at 10% completion and at all cutoffs from 40% on, in subject 1).
+  exist at 33% of cutoffs at 10% completion, 85% at 50% and nearly all from 60% on). A frame
+  without them is an empty input, so a hand-only model is at chance early in the reach.
 - `rgb`: frozen ResNet-18 features of the whole frame and of a crop around each candidate.
 - `scene`: the candidate boxes only, with no view of the person. This is a control; see below.
 
@@ -129,8 +130,8 @@ Both were found while testing the pipeline and are handled in the code.
    A unit test checks that no per-frame object annotation reaches a model.
 2. **Table layout alone predicts the target well above chance.** Targets were placed in a
    smaller region of the table than distractors. A model that sees only the candidate boxes,
-   with no person in view, reached about 52% on an unseen subject in a four-subject check,
-   against 25% for uniform guessing. The `scene` model measures this and is the floor that an
+   with no person in view, reaches about 45% on unseen subjects and 57% on held-out recordings
+   of training subjects, against 26% for uniform guessing. The `scene` model measures this and is the floor that an
    early prediction has to beat; uniform chance is not.
 
 ## Open decisions for the team
