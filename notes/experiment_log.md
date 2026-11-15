@@ -359,3 +359,48 @@ The official axis is kept; the onset axis is reported beside it as an open decis
 Onset uses the dataset handedness and the whole trajectory, which is fine for an evaluation axis
 (contact, the other end of the axis, is also only known afterwards) but not for a model input.
 
+## Generation 2 on the test sets (`experiments/final2.py g2`, 06:58; full tables in `notes/results/g2/`)
+
+Configurations fixed on the dev folds: features dyn+rel+shape, symmetric two-sided model, hidden 128,
+40 epochs, side-prediction loss 0.5, layout-only model added to the logits in training, 3 seeds.
+Unseen subjects (8, 9), hard samples, official axis (0% = first recorded frame):
+
+| sensors | input | n | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| v1 for reference | arm (Keypoint R-CNN) + dataset hand 2D, 8 frames | 203 | 24 | 22 | 27 | 32 | 51 | 59 | 75 | 82 | 83 |
+| one RGB camera | estimated 2D keypoints | 214 | 30.1 | 39.7 | 47.0 | 55.0 | 67.8 | 73.4 | 81.8 | 85.5 | 91.4 |
+| one RGB camera | learned 3D lift | 214 | 35.0 | 41.3 | 45.0 | 57.0 | 67.4 | 74.3 | 81.8 | 86.1 | 89.1 |
+| one RGB camera | 2D + learned lift | 214 | 31.8 | 42.1 | 48.8 | 57.8 | 68.7 | 77.6 | 83.2 | 86.3 | 91.3 |
+| one RGB-D camera | depth lift | 214 | 37.7 | 43.6 | 52.2 | 59.8 | 66.0 | 77.1 | 88.6 | 92.2 | 93.8 |
+| one RGB-D camera | depth + 2D + learned lift | 214 | 35.4 | 43.5 | 50.3 | 61.5 | 72.0 | 81.5 | 86.0 | 90.8 | 94.5 |
+| two RGB cameras | triangulated 3D | 100 | 35.9 | 53.7 | 65.5 | 68.0 | 79.3 | 88.3 | 95.0 | 98.7 | 98.7 |
+| two RGB cameras | triangulated 3D + both cameras' 2D | 100 | 34.3 | 50.7 | 62.0 | 73.0 | 81.3 | 92.0 | 95.0 | 98.3 | 100 |
+| ceiling | dataset hand 2D | 214 | 37.0 | 40.3 | 47.1 | 54.5 | 67.3 | 78.0 | 86.4 | 93.8 | 95.2 |
+| ceiling | dataset hand 3D | 214 | 42.2 | 49.5 | 53.0 | 66.3 | 80.5 | 90.8 | 97.3 | 98.8 | 99.7 |
+| target | | | | 35 | 60 | | 80 | ~100 | | | |
+
+- Two RGB cameras meet the 20%, 30% and 50% targets on unseen subjects and reach 92 at 60%
+  (100 hard recordings, seed std 1-3 points, so roughly +-5 from sample size).
+- One RGB camera with nothing but estimated keypoints is level with the dataset's 2D hand
+  annotation and 16-20 points above v1 from 20% to 60%.
+- From motion onset the numbers are 1-4 points higher (two cameras: 52 / 63 / 76 / 85 / 93 at 20-60%).
+
+Bias check on the test subjects (one RGB camera, predictable vs hard):
+
+| training | samples | 10% | 20% | 30% | 40% | 50% |
+|---|---|---|---|---|---|---|
+| no debiasing | predictable | 59.0 | 64.7 | 67.3 | 71.3 | 79.8 |
+| no debiasing | hard | 25.5 | 31.5 | 38.3 | 48.3 | 57.5 |
+| layout-only model in the loss | predictable | 42.8 | 51.1 | 53.7 | 58.3 | 65.4 |
+| layout-only model in the loss | hard | 30.1 | 39.7 | 47.0 | 55.0 | 67.8 |
+| loss weighted by 1 / layout probability | predictable | 44.3 | 52.6 | 59.6 | 61.2 | 66.0 |
+| loss weighted by 1 / layout probability | hard | 31.2 | 39.1 | 45.6 | 55.0 | 66.0 |
+| distractors resampled from target positions | predictable | 39.0 | 46.5 | 51.8 | 57.0 | 66.4 |
+| distractors resampled from target positions | hard | 32.4 | 44.9 | 51.1 | 56.7 | 67.3 |
+
+All three remedies add about 10 points on hard samples. On unseen subjects the two that rely on a
+layout model leave a gap of 7-13 points in the first 30% (the layout model was fitted to the
+training subjects' layouts); resampling the distractors leaves 1-7 and is the best early. The
+combined two-camera row also shows a gap at 10-20% (55/60 vs 34/51). Next: train every input with
+resampling instead (checked on the dev folds first).
+
