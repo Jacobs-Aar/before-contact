@@ -5,6 +5,7 @@ data:
   root: data/dexycb              # filtered DexYCB (scripts/download_dexycb.py)
   processed_dir: data/processed  # per-recording records (scripts/preprocess.py)
   pose_dir: data/pose            # arm keypoints from the body-pose detector (scripts/extract_pose.py)
+  wholebody_dir: data/pose_wb    # whole-body estimator output (scripts/extract_wholebody.py)
   feature_dir: data/features     # cached RGB features (scripts/extract_features.py)
   # The two elevated side cameras. Each (recording, camera) pair is one sample.
   serials: ["932122061900", "932122062010"]
@@ -48,6 +49,9 @@ model:
 pose:
   batch_size: 8
   min_person_score: 0.5
+
+wholebody:
+  mode: performance   # rtmlib preset: performance | balanced | lightweight
 
 rgb:
   encoder: resnet18      # resnet18 | resnet50 | dinov2_vits14 (frozen)

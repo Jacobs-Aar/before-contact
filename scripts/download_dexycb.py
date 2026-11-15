@@ -76,6 +76,7 @@ def main() -> None:
     ap.add_argument("--serials", nargs="+", default=[DEFAULT_SERIAL], help="camera serial numbers to keep")
     ap.add_argument("--keep-archives", action="store_true", help="do not delete archives after extraction")
     ap.add_argument("--skip-common", action="store_true", help="skip calibration and object models")
+    ap.add_argument("--depth", action="store_true", help="fetch the aligned depth images instead of RGB and labels")
     args = ap.parse_args()
 
     root, archive_dir = Path(args.root), Path(args.archive_dir)
@@ -86,14 +87,19 @@ def main() -> None:
 
     jobs: list[tuple[str, list[str], Path]] = []
     if not args.skip_common:
-        jobs.append(("calibration", ["calibration/intrinsics/*"], root / "calibration" / ".done"))
+        jobs.append(("calibration", ["calibration/intrinsics/*", "calibration/extrinsics_*/*"], root / "calibration" / ".done_extrinsics"))
         jobs.append(("models", ["models/*/points.xyz"], root / "models" / ".done"))
     for i in args.subjects:
         subject = SUBJECTS[i - 1]
-        patterns = [f"{subject}/*/meta.yml", f"{subject}/*/pose.npz"]
-        for s in args.serials:
-            patterns += [f"{subject}/*/{s}/color_*.jpg", f"{subject}/*/{s}/labels_*.npz"]
-        jobs.append((subject, patterns, root / subject / f".done_{'_'.join(sorted(args.serials))}"))
+        if args.depth:
+            patterns = [f"{subject}/*/{s}/aligned_depth_to_color_*.png" for s in args.serials]
+            marker = f".done_depth_{'_'.join(sorted(args.serials))}"
+        else:
+            patterns = [f"{subject}/*/meta.yml", f"{subject}/*/pose.npz"]
+            for s in args.serials:
+                patterns += [f"{subject}/*/{s}/color_*.jpg", f"{subject}/*/{s}/labels_*.npz"]
+            marker = f".done_{'_'.join(sorted(args.serials))}"
+        jobs.append((subject, patterns, root / subject / marker))
 
     for name, patterns, marker in jobs:
         if marker.exists():

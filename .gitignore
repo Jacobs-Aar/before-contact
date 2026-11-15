@@ -12,3 +12,6 @@ __pycache__/
 .idea/
 *.swp
 .DS_Store
+
+# separate environment for the whole-body pose estimator
+/envs/
