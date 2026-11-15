@@ -701,3 +701,125 @@ Ideas not yet tried
 - Fixing the long tail of the depth lift (10% of frames off by more than 15 cm).
 - A detector for the objects instead of dataset positions (the last ablation on the list).
 
+
+## Decisions after the overnight run (15 Nov, midday)
+
+- Headline axis: reach completion from **motion onset** (0% = the reaching hand starts to move).
+  The recording axis is kept in the tables for comparison with v1. Predictions before onset are
+  reported separately, against time relative to onset.
+- Headline bias remedy: **resampled distractors** (no layout model). The layout model in the loss
+  is reported next to it for every input.
+- Main results: **one RGB-D camera** and **two RGB cameras**; one RGB camera reported with them.
+- Models frozen at generation 5 apart from the bias remedy; final numbers with 5 seeds and
+  intervals over recordings.
+
+### Resampling pool restricted to the sample's coordinate frame (dev, 2 seeds; `experiments/g25_resample_frames.py`) -- adopted
+
+The first resampling study (07:10) drew distractor positions from the targets of all training
+samples, and noted that for 3D inputs this mixes coordinate frames (two cameras; one world frame per
+calibration session), which was the reason resampling trailed the layout-model loss there. With
+resampling now the headline remedy this was fixed: the pool is restricted to targets of the same
+camera ("camera") or the same camera and subject ("session", one calibration session).
+
+Hard / predictable samples, recording axis, 10 / 20 / 30 / 40 / 50 / 60%:
+
+| input | pool | hard | predictable |
+|---|---|---|---|
+| depth lift | all | 36.4 41.1 45.7 50.6 59.3 70.7 | 38.8 43.3 48.3 54.9 64.1 76.1 |
+| depth lift | camera | 38.4 42.4 46.8 52.3 62.5 73.8 | 38.6 41.9 48.0 56.2 65.1 77.5 |
+| depth lift | session | 38.1 41.1 46.3 51.1 62.0 73.5 | 39.6 42.9 47.9 55.5 64.8 78.6 |
+| two cameras, triangulated | all | 36.5 40.6 44.2 49.1 59.6 71.4 | 40.4 43.6 46.1 53.4 66.2 82.3 |
+| two cameras, triangulated | session | 33.9 39.8 42.8 51.3 63.3 75.2 | 44.8 47.1 50.3 57.5 68.1 83.0 |
+| learned lift | all (07:10 study) | 31.6 34.5 41.1 46.0 56.7 69.0 | 42.1 at 10% |
+| learned lift | camera | 32.1 35.3 42.4 46.3 57.8 69.7 | 41.3 44.9 48.0 53.6 65.0 77.1 |
+| learned lift | session | 32.4 37.4 42.5 47.1 58.0 71.0 | 42.7 45.0 47.4 53.2 63.8 77.0 |
+| one RGB, 2D | all | 31.7 38.1 42.0 46.5 57.0 67.8 | 36.1 39.2 41.2 48.5 58.0 68.2 |
+| one RGB, 2D | camera | 31.9 36.8 42.0 46.3 56.5 68.8 | 39.6 41.2 44.2 48.8 57.0 69.5 |
+| one RGB, 2D | session | 31.3 36.2 43.4 48.2 59.0 69.2 | 40.1 43.0 45.8 49.6 59.0 69.4 |
+
+By the standing rule (mean of predictable and hard must rise) the session pool is equal or better
+for every input, most clearly from 40% of the recording on for the 3D inputs (+2 to +5 on hard
+samples). One caution, kept in view for the test sets: in the first 20% the gain is on predictable
+samples and hard samples are flat or slightly lower for the two-camera and 2D inputs, so early in
+the reach the two groups are further apart than with the mixed pool. Adopted: pool = session.
+
+### Final run (`experiments/final3.py final session`)
+
+Every input x every bias remedy (none, inverse-layout weights, layout model in the loss, resampled
+distractors), 5 seeds, both test sets, both axes, 95% intervals from resampling recordings.
+Per-frame probabilities are saved so tables and figures are rebuilt without training
+(`experiments/make_tables.py`, `experiments/figures.py`, `experiments/qualitative.py`).
+Results: `docs/final_results.md`.
+
+### Final results (15 Nov, 14:40) -- `docs/final_results.md`
+
+Unseen subjects, hard samples, onset axis, resampled distractors (pool: session), 5 seeds,
+10 / 20 / 30 / 40 / 50 / 60 / 70 / 80 / 90% of the reach:
+
+| row | accuracy |
+|---|---|
+| one RGB camera, 2D | 40.2 49.9 56.6 64.8 71.5 78.1 83.1 86.6 89.7 |
+| one RGB camera, 2D + learned lift | 40.0 44.4 52.1 62.9 73.8 82.2 85.8 87.8 90.2 |
+| one RGB-D camera, depth lift | 35.1 43.7 51.5 61.3 72.8 79.6 89.8 92.1 96.2 |
+| one RGB-D camera, depth + 2D + lift | 40.1 47.0 54.2 64.6 76.8 85.0 89.5 91.5 94.0 |
+| two RGB cameras, triangulated | 34.8 48.4 59.2 68.6 84.0 87.4 95.0 98.4 98.2 |
+| two RGB cameras, triangulated + both 2D | 38.0 54.6 63.6 70.6 84.0 89.2 94.4 98.2 98.8 |
+| ceiling, dataset 2D hand | 38.6 43.8 51.1 60.4 71.2 79.2 90.2 93.8 94.6 |
+| ceiling, dataset 3D hand | 41.9 51.8 57.4 72.0 84.8 93.9 97.8 97.9 98.4 |
+
+95% intervals over recordings: about +-7 points (one camera, 214 hard samples), +-9 (two cameras,
+100 hard recordings). Against the targets (35 / 60 / 80 / 100 at 20 / 30 / 50 / 60%): two cameras
+55 / 64 / 84 / 89; one RGB-D camera 47 / 54 / 77 / 85; one RGB camera 44 / 52 / 74 / 82.
+
+Bias (predictable minus hard, mean over 10-60%), no remedy / weights / layout model in the loss /
+resampled: 2D +20.8 / +9.4 / +4.4 / -2.9; learned lift +17.4 / +9.3 / +9.5 / +6.9; depth lift
++10.7 / +2.3 / +1.7 / +2.1; triangulated +6.0 / -5.3 / -4.8 / -3.9. Resampling and the layout model
+in the loss are not reliably different on the combined rows (paired intervals in the results file).
+What remains with resampling is early: at 10% of the reach the 3D inputs score about 50% on
+predictable and 35-40% on hard samples, as the caution in the pool study anticipated.
+
+Onset against recording axis: 1-3 points apart for every row. Three quarters of the recordings
+start with the hand already moving (median onset at 0% of the recording, upper quartile 17%).
+
+Frame rate (hard, mixed-rate model): 15 frames/s costs 4-8 points mid-reach, 7.5 frames/s 10-18.
+3D error of the hand centre, median / 90th percentile: learned lift 3.5 / 8.2 cm, depth lift
+1.5 / 15.6 cm, triangulation 0.9 / 2.0 cm.
+
+Before motion onset: at the onset frame 35-36% on all samples (chance 26, layout-only 41). In the
+0.2 s before onset 45-50%, on 30-100 samples (only recordings with a still period): not enough to
+claim a pre-motion cue.
+
+### Redrawing rejected distractor positions (dev, 2 seeds; `experiments/g26_resample_redraw.py`) -- not adopted
+
+Looking for the source of the early residual gap: a resampled position within 10 cm of the target
+is rejected so the label stays unambiguous, and the distractor then stays where it was recorded.
+Targets of one session lie close together (median 14 cm apart in 3D), so 29% of the distractors of
+the 3D inputs (13% in 2D) were left at their recorded positions. Variant: redraw up to 6 times,
+rejection radius 10 cm or 6 cm.
+
+Predictable / hard, recording axis, 10 / 20 / 30 / 40 / 50%:
+
+| input | variant | predictable | hard |
+|---|---|---|---|
+| depth lift | no redraw (adopted) | 39.6 42.9 47.9 55.5 64.8 | 38.1 41.1 46.3 51.1 62.0 |
+| depth lift | redraw, 10 cm | 32.4 37.6 41.8 50.0 61.0 | 38.8 43.6 47.3 52.6 63.2 |
+| depth lift | redraw, 6 cm | 29.7 35.0 40.8 47.5 58.5 | 38.8 41.5 46.5 52.7 63.1 |
+| triangulated | no redraw (adopted) | 44.8 47.1 50.3 57.5 68.1 | 33.9 39.8 42.8 51.3 63.3 |
+| triangulated | redraw, 10 cm | 29.3 35.1 41.0 50.2 64.5 | 35.0 40.4 43.8 52.4 64.6 |
+| triangulated | redraw, 6 cm | 24.9 29.2 36.3 44.9 60.9 | 36.0 41.9 43.9 50.9 67.1 |
+| learned lift | no redraw (adopted) | 42.7 45.0 47.4 53.2 63.8 | 32.4 37.4 42.5 47.1 58.0 |
+| learned lift | redraw, 10 cm | 31.6 33.6 38.5 46.0 59.3 | 30.2 35.1 41.4 46.6 58.3 |
+| learned lift | redraw, 6 cm | 25.6 29.0 34.5 42.6 57.8 | 31.9 35.4 41.1 46.4 58.8 |
+| one RGB, 2D | no redraw (adopted) | 40.1 43.0 45.8 49.6 59.0 | 31.3 36.2 43.4 48.2 59.0 |
+| one RGB, 2D | redraw, 10 cm | 31.1 36.0 37.7 42.1 53.4 | 33.0 38.5 44.1 48.6 59.0 |
+| one RGB, 2D | redraw, 6 cm | 29.9 34.1 36.6 40.6 52.8 | 31.2 37.4 43.8 47.4 58.0 |
+
+Reading. Hard-sample accuracy is the same with and without redrawing (within 1-2 points
+everywhere), so the headline numbers do not depend on this choice. What changes is predictable
+accuracy: redrawing removes the early advantage of predictable samples and, for most inputs, turns
+it into a deficit of 2 to 13 points (larger with the smaller radius). The standing rule (mean of
+the two groups must not fall) rejects it, and the final run keeps the adopted setting. It also
+shows the two ends of a dial: leaving some distractors in place keeps a small pro-layout
+advantage early, redrawing all of them gives a small anti-layout one. A setting in between (redraw
+with some probability) is the obvious next step if the team wants the early gap closer to zero; it
+would have to be chosen on the development folds.

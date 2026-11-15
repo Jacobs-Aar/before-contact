@@ -1,0 +1,47 @@
+\begin{table*}[t]
+\centering
+\small
+\caption{Bias remedies: accuracy (\%) on predictable and hard samples of unseen subjects for each single input (0\% = motion onset).}
+\label{tab:bias}
+\begin{tabular}{llrrrrrrrrr}
+\toprule
+Sensors & Input & 10\% & 20\% & 30\% & 40\% & 50\% & 60\% & 70\% & 80\% & 90\% \\
+\midrule
+one RGB camera, 2D & no remedy, predictable & 62.0 & 64.3 & 68.3 & 73.6 & 79.1 & 85.9 & 87.2 & 90.4 & 94.2 \\
+ & no remedy, hard & 28.2 & 38.1 & 47.0 & 56.2 & 66.1 & 72.7 & 78.8 & 83.3 & 88.6 \\
+ & inverse-layout weights, predictable & 52.4 & 53.3 & 59.9 & 66.4 & 71.8 & 82.6 & 82.0 & 87.6 & 92.1 \\
+ & inverse-layout weights, hard & 33.5 & 40.2 & 50.9 & 60.8 & 69.0 & 75.8 & 79.6 & 84.0 & 89.8 \\
+ & layout model in the loss, predictable & 47.8 & 50.1 & 57.9 & 59.6 & 68.0 & 80.1 & 82.9 & 87.1 & 91.4 \\
+ & layout model in the loss, hard & 36.7 & 43.0 & 51.2 & 61.7 & 68.8 & 75.6 & 81.4 & 85.3 & 90.6 \\
+ & resampled distractors, predictable & 43.4 & 45.0 & 55.0 & 58.2 & 65.8 & 76.6 & 80.0 & 86.4 & 90.8 \\
+ & resampled distractors, hard & 40.2 & 49.9 & 56.6 & 64.8 & 71.5 & 78.1 & 83.1 & 86.6 & 89.7 \\
+\midrule
+one RGB camera, learned lift & no remedy, predictable & 64.7 & 66.2 & 68.2 & 72.4 & 76.7 & 82.6 & 86.8 & 89.7 & 92.5 \\
+ & no remedy, hard & 36.6 & 41.9 & 48.0 & 56.0 & 68.6 & 75.5 & 82.5 & 86.0 & 88.7 \\
+ & inverse-layout weights, predictable & 52.6 & 57.9 & 60.7 & 64.9 & 73.9 & 81.6 & 85.9 & 89.5 & 92.4 \\
+ & inverse-layout weights, hard & 38.9 & 41.8 & 49.5 & 59.5 & 69.8 & 76.4 & 83.6 & 86.6 & 90.0 \\
+ & layout model in the loss, predictable & 55.5 & 58.9 & 60.1 & 65.3 & 71.4 & 80.7 & 85.8 & 88.8 & 92.9 \\
+ & layout model in the loss, hard & 36.9 & 43.1 & 48.6 & 58.7 & 70.5 & 77.4 & 84.4 & 86.8 & 91.0 \\
+ & resampled distractors, predictable & 53.3 & 57.1 & 59.7 & 62.5 & 69.9 & 77.8 & 84.7 & 90.3 & 93.8 \\
+ & resampled distractors, hard & 39.3 & 41.1 & 49.7 & 60.2 & 70.0 & 78.4 & 83.2 & 86.1 & 88.7 \\
+\midrule
+one RGB-D camera, depth lift & no remedy, predictable & 57.8 & 58.3 & 62.1 & 69.3 & 72.9 & 78.6 & 86.2 & 92.6 & 96.1 \\
+ & no remedy, hard & 32.4 & 41.1 & 51.4 & 60.8 & 70.6 & 78.7 & 88.8 & 92.9 & 95.9 \\
+ & inverse-layout weights, predictable & 55.0 & 55.0 & 57.9 & 63.7 & 68.4 & 75.4 & 84.1 & 91.7 & 95.1 \\
+ & inverse-layout weights, hard & 40.4 & 45.4 & 53.6 & 65.0 & 75.4 & 81.7 & 90.7 & 92.7 & 97.1 \\
+ & layout model in the loss, predictable & 54.1 & 54.2 & 57.6 & 60.4 & 64.9 & 72.8 & 82.0 & 92.0 & 94.7 \\
+ & layout model in the loss, hard & 39.4 & 44.9 & 52.9 & 62.7 & 73.7 & 80.3 & 91.1 & 93.2 & 96.3 \\
+ & resampled distractors, predictable & 50.0 & 53.2 & 56.4 & 59.2 & 64.3 & 73.7 & 84.3 & 90.8 & 94.2 \\
+ & resampled distractors, hard & 35.1 & 43.7 & 51.5 & 61.3 & 72.8 & 79.6 & 89.8 & 92.1 & 96.2 \\
+\midrule
+two RGB cameras, triangulated & no remedy, predictable & 57.3 & 60.5 & 63.4 & 68.4 & 74.7 & 87.0 & 94.2 & 95.9 & 98.8 \\
+ & no remedy, hard & 31.9 & 47.6 & 58.4 & 68.0 & 80.6 & 88.8 & 96.8 & 99.0 & 99.0 \\
+ & inverse-layout weights, predictable & 50.1 & 49.6 & 53.7 & 63.6 & 67.2 & 81.7 & 94.7 & 96.9 & 98.8 \\
+ & inverse-layout weights, hard & 36.9 & 53.6 & 62.4 & 72.2 & 84.8 & 88.2 & 96.4 & 99.0 & 99.2 \\
+ & layout model in the loss, predictable & 49.6 & 52.0 & 56.4 & 62.7 & 70.6 & 81.4 & 93.5 & 96.9 & 98.6 \\
+ & layout model in the loss, hard & 38.2 & 54.0 & 62.8 & 72.8 & 84.2 & 89.4 & 97.2 & 98.8 & 99.0 \\
+ & resampled distractors, predictable & 46.5 & 46.7 & 50.6 & 59.5 & 70.6 & 84.8 & 90.8 & 94.2 & 97.1 \\
+ & resampled distractors, hard & 34.8 & 48.4 & 59.2 & 68.6 & 84.0 & 87.4 & 95.0 & 98.4 & 98.2 \\
+\bottomrule
+\end{tabular}
+\end{table*}

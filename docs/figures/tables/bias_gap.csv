@@ -1,0 +1,13 @@
+remedy,input,gap_points,lo,hi
+no remedy,"one RGB camera, 2D",20.8,12.9,28.7
+no remedy,"one RGB-D camera, depth lift",10.7,3.1,18.6
+no remedy,"two RGB cameras, triangulated",6.0,-3.2,15.5
+inverse-layout weights,"one RGB camera, 2D",9.4,1.5,17.5
+inverse-layout weights,"one RGB-D camera, depth lift",2.3,-5.2,10.2
+inverse-layout weights,"two RGB cameras, triangulated",-5.3,-14.7,4.2
+layout model in the loss,"one RGB camera, 2D",4.4,-3.3,12.5
+layout model in the loss,"one RGB-D camera, depth lift",1.7,-6.4,9.6
+layout model in the loss,"two RGB cameras, triangulated",-4.8,-13.8,4.4
+resampled distractors,"one RGB camera, 2D",-2.9,-10.6,5.1
+resampled distractors,"one RGB-D camera, depth lift",2.1,-6.0,10.6
+resampled distractors,"two RGB cameras, triangulated",-3.9,-13.7,5.0

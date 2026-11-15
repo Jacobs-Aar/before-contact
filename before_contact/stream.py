@@ -678,7 +678,7 @@ class StreamModel(nn.Module):
 DEFAULTS = dict(groups=("dyn", "rel", "shape"), sides="pool", hidden=128, layers=1, dropout=0.2, epochs=40, batch=64,
                 lr=2e-3, wd=1e-2, mirror=True, noise=0.006, jitter=0.0, early_weight=0.0, aux_side=0.0,
                 fake_distractors=0.0, drop_distractors=0.0, bias_weight=0.0, sample_weight=False, label_smooth=0.0,
-                frame_drop=0.0, class_dim=0, resample=0.0, time_warp=0.0, start_crop=0, aux_end=0.0, strides=(), teacher_weight=0.5)
+                frame_drop=0.0, class_dim=0, resample=0.0, resample_within="", resample_tries=1, resample_min=0.10, time_warp=0.0, start_crop=0, aux_end=0.0, strides=(), teacher_weight=0.5)
 
 
 def to_device(ds: ReachSet, device: str) -> dict:
@@ -722,16 +722,27 @@ def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
         resampled = torch.rand(B, generator=gen, device=dev) < hp["resample"]
         is_t = torch.zeros_like(omask)
         is_t[torch.arange(B, device=dev), y] = True
-        pick = torch.randint(len(bank), omask.shape, generator=gen, device=dev)
-        new = bank[pick] + torch.randn(omask.shape + (D,), generator=gen, device=dev) * 0.03
-        if hp["mirror"]:
-            new = new * sign.view(B, 1, D)
-        if hp["jitter"] > 0:
-            new = torch.einsum("bnd,bed->bne", new, R) + shift
+        # A draw that lands on the target would make the label ambiguous, so it is rejected; with
+        # resample_tries > 1 another position is drawn instead of leaving the distractor where it was.
         tpos = obj[torch.arange(B, device=dev), y].unsqueeze(1)
-        move = omask & ~is_t & resampled.unsqueeze(1) & ((new - tpos).norm(dim=-1) > 0.10)
-        obj = torch.where(move.unsqueeze(-1), new, obj)
-        osize = torch.where(move.unsqueeze(-1), bank_size[pick], osize)
+        todo = omask & ~is_t & resampled.unsqueeze(1)
+        new_size = osize
+        for _ in range(hp["resample_tries"]):
+            if hp["resample_within"]:   # draw only from targets recorded in the same coordinate frame (bank is sorted by frame)
+                pick = b["grp_start"].view(B, 1) + (torch.rand(omask.shape, generator=gen, device=dev) * b["grp_count"].view(B, 1)).long()
+                pick = torch.minimum(pick, (b["grp_start"] + b["grp_count"] - 1).view(B, 1))
+            else:
+                pick = torch.randint(len(bank), omask.shape, generator=gen, device=dev)
+            new = bank[pick] + torch.randn(omask.shape + (D,), generator=gen, device=dev) * 0.03
+            if hp["mirror"]:
+                new = new * sign.view(B, 1, D)
+            if hp["jitter"] > 0:
+                new = torch.einsum("bnd,bed->bne", new, R) + shift
+            move = todo & ((new - tpos).norm(dim=-1) > hp["resample_min"] * (sc.view(B, 1) if hp["jitter"] > 0 else 1.0))
+            obj = torch.where(move.unsqueeze(-1), new, obj)
+            new_size = torch.where(move.unsqueeze(-1), bank_size[pick] * (sc.view(B, 1, 1) if hp["jitter"] > 0 else 1.0), new_size)
+            todo = todo & ~move
+        osize = new_size
     if hp["fake_distractors"] > 0 and "target_bank" in b:
         # Fill empty candidate slots with synthetic distractors drawn from where targets sit, so
         # that "being in the usual target spot" stops identifying the target.
@@ -801,9 +812,18 @@ def train_model(train: ReachSet, hp: dict, seed: int = 0, device: str = "cuda", 
     gen = torch.Generator(device=device).manual_seed(seed)
     data = to_device(train, device)
     y_all = data["y"]
-    data["target_bank"] = data["obj"][torch.arange(train.M, device=device), y_all]
-    data["size_bank"] = data["osize"][torch.arange(train.M, device=device), y_all]
-    data["cls_bank"] = data["ocls"][torch.arange(train.M, device=device), y_all]
+    order = torch.arange(train.M, device=device)
+    if hp["resample_within"]:   # "camera": same camera; "session": same camera and subject (one calibration session)
+        names = [m["serial"] if hp["resample_within"] == "camera" else f"{m['serial']}/{m['subject']}" for m in train.meta]
+        _, gid = np.unique(names, return_inverse=True)
+        o = np.argsort(gid, kind="stable")
+        start = np.searchsorted(gid[o], np.arange(gid.max() + 1))
+        count = np.bincount(gid)
+        order = torch.from_numpy(o).to(device)
+        data["grp_start"], data["grp_count"] = torch.from_numpy(start[gid]).to(device), torch.from_numpy(count[gid]).to(device)
+    data["target_bank"] = data["obj"][order, y_all[order]]
+    data["size_bank"] = data["osize"][order, y_all[order]]
+    data["cls_bank"] = data["ocls"][order, y_all[order]]
     bias_t = torch.from_numpy(bias).float().to(device) if bias is not None else None
     w_t = torch.from_numpy(weights).float().to(device) if weights is not None else None
     teach_t = torch.from_numpy(teacher).float().to(device) if teacher is not None else None

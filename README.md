@@ -9,6 +9,8 @@ How does accuracy change as we (a) use fewer frames and (b) answer earlier in th
 
 ## Current results
 
+**Documentation, final numbers, figures and outlines: start at [`docs/README.md`](docs/README.md).**
+
 Two pipelines live side by side. The **baseline** (`data.py`, `models.py`, `engine.py`; tag
 `v1-baseline`) is described further down. The **streaming pipeline** (`stream.py`, `refine.py`,
 `dev.py`, `experiments/`) is the current one:
@@ -16,50 +18,49 @@ Two pipelines live side by side. The **baseline** (`data.py`, `models.py`, `engi
 - The person is observed with a whole-body pose estimator (both arms, both hands, every frame),
   so nothing at test time depends on the dataset's hand annotation.
 - A causal model runs over every frame and gives a prediction at each one.
-- The table-layout shortcut (see "Two properties of DexYCB" below) is removed in training, and every
-  result is reported separately for samples where layout alone predicts the target ("predictable")
-  and where it does not ("hard").
+- The table-layout shortcut (see "Two properties of DexYCB" below) is removed in training by moving
+  the other objects to typical target positions, and every result is reported separately for
+  samples where layout alone predicts the target ("predictable") and where it does not ("hard").
 
-Unseen subjects, hard samples, top-1 accuracy (%), three seeds. Reach completion is measured from
-the first recorded frame. Full tables, both test sets and both axes: [`notes/results/g5/summary.md`](notes/results/g5/summary.md).
+Unseen subjects, hard samples, top-1 accuracy (%), mean of five seeds. Reach completion is
+measured from the frame the hand starts to move (0%) to contact (100%). Every table, with
+intervals, both test sets and both axes: [`docs/final_results.md`](docs/final_results.md).
 
-| sensors | input | 20% | 30% | 40% | 50% | 60% | 70% | 90% |
-|---|---|---|---|---|---|---|---|---|
-| baseline v1 | detected arm + dataset hand annotation, 8 frames | 22 | 27 | 32 | 51 | 59 | 75 | 83 |
-| one RGB camera | estimated 2D keypoints | 42 | 47 | 60 | 66 | 74 | 80 | 91 |
-| one RGB camera | 2D + learned 3D lift of the hand | 44 | 48 | 62 | 70 | 79 | 83 | 92 |
-| one RGB-D camera | keypoints lifted with the depth image | 43 | 50 | 63 | 72 | 79 | 90 | 97 |
-| one RGB-D camera | depth lift + 2D + learned lift | 43 | 50 | 63 | 72 | 83 | 89 | 95 |
-| two RGB cameras | triangulated 3D keypoints | 54 | 66 | 68 | 79 | 88 | 95 | 99 |
-| two RGB cameras | triangulated 3D + both cameras' 2D | 49 | 63 | 73 | 82 | 91 | 94 | 99 |
-| ceiling | dataset hand annotation, 3D | 50 | 53 | 66 | 80 | 91 | 97 | 100 |
+| sensors | input | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 90% |
+|---|---|---|---|---|---|---|---|---|---|
+| baseline v1 (recording axis) | detected arm + dataset hand annotation, 8 frames | 24 | 22 | 27 | 32 | 51 | 59 | 75 | 83 |
+| one RGB camera | 2D keypoints + learned 3D lift of the hand | 40 | 44 | 52 | 63 | 74 | 82 | 86 | 90 |
+| one RGB-D camera | depth lift + 2D + learned lift | 40 | 47 | 54 | 65 | 77 | 85 | 90 | 94 |
+| two RGB cameras | triangulated 3D + both cameras' 2D | 38 | 55 | 64 | 71 | 84 | 89 | 94 | 99 |
+| ceiling | dataset hand annotation, 3D | 42 | 52 | 57 | 72 | 85 | 94 | 98 | 98 |
 
-Chance is 26%. The two-camera rows rest on 100 hard recordings (about +-5 points). On all
-samples the same models score within a few points of these numbers, because the layout shortcut
-has been removed (one RGB camera: 45 / 50 / 59 / 66 / 76 / 81 / 91).
+Chance is 25%. The intervals over recordings are about +-7 points for the one-camera rows (214
+hard samples) and +-9 for the two-camera row (100 hard recordings).
 
-![Accuracy on hard samples, unseen subjects](notes/results/g5/accuracy_hard_test_recording.png)
+![Accuracy on hard samples, unseen subjects](docs/figures/final_headline_hard_onset.png)
 
-What the experiments showed (details and every table in [`notes/experiment_log.md`](notes/experiment_log.md)):
+What the experiments showed (the story in [`docs/project_overview.md`](docs/project_overview.md),
+every experiment in [`notes/experiment_log.md`](notes/experiment_log.md)):
 
-1. **The layout shortcut can be removed without discarding data.** Three remedies each add about
-   10 points on hard samples: adding a frozen layout-only model to the logits during training,
-   weighting samples by how badly layout predicts them, and moving each sample's distractors to
-   positions drawn from where targets sit. With the last one, unseen subjects score the same on
-   predictable and hard samples at every stage (46/45, 52/51, 57/57, 66/67 at 20-50%).
-2. **Depth is the main lever early in the reach.** Two cameras triangulated beat one camera by
-   12-17 points at 20-40%. A lifter that guesses depth from one camera helps only a little.
+1. **The layout shortcut is large and can be trained out without discarding data.** With no remedy
+   a model is 6 to 21 points better on predictable than on hard samples. Moving each sample's
+   distractors to typical target positions brings the difference to within about 4 points of zero
+   for three of the four inputs; adding a frozen layout-only model to the logits, or weighting
+   samples by how badly layout predicts them, does about as well. A small advantage remains in the
+   first 20-30% of the reach for the 3D inputs.
+2. **Depth is the main lever early in the reach.** Two cameras triangulated (hand located to
+   0.9 cm) match a model fed the dataset's 3D hand annotation up to half-reach; one RGB-D camera
+   is in between; one RGB camera is last.
 3. **Estimated keypoints are as good as the dataset's 2D hand annotation** for this task; in the
    image plane, tracking precision is not the limit.
 4. **The amount of training data is a limit**: every two extra training subjects add about 5 points mid-reach.
-5. **Frames matter in the streaming model.** Trained for mixed frame rates it loses about 2 points
-   at 15 frames/s and 5-9 at 7.5 frames/s mid-reach. Table for unseen subjects:
-   [`notes/results/g5/frame_rate.md`](notes/results/g5/frame_rate.md).
-6. **The recording starts before the reach does** in a quarter of the recordings (the arm starts
-   to move 20-35% of the way to contact). Measured from motion onset the curves are 1-4 points higher.
-7. Tried and rejected: object-class embeddings (memorises), candidate-centred trajectory features
-   (no change), smoothing the keypoints (worse), a one-camera model imitating the two-camera model
-   (looked good in development through a leak, worse on unseen subjects).
+5. **Frames matter in the streaming model.** Halving the frame rate to 15 per second costs 4-8
+   points mid-reach, 7.5 per second costs 10-18.
+6. **In real time:** a reach lasts about 0.8 s; with two cameras the prediction is right 65% of
+   the time 0.5 s before contact and 90% at 0.3 s (hard samples).
+7. Tried and rejected: object-class embeddings, candidate-centred trajectory features, smoothing
+   the keypoints, a one-camera model imitating the two-camera model (looked good in development
+   through a leak, worse on unseen subjects).
 
 ### Running the streaming pipeline
 
@@ -70,16 +71,22 @@ envs/pose/bin/pip install rtmlib pyyaml tqdm && envs/pose/bin/pip uninstall -y o
 envs/pose/bin/pip install "onnxruntime-gpu[cuda,cudnn]" && envs/pose/bin/pip install --no-deps -e .
 envs/pose/bin/python scripts/extract_wholebody.py
 
-# optional, for the RGB-D rows: depth images of the two cameras (about 6 GB kept)
+# for the RGB-D rows: depth images of the two cameras (about 6 GB kept)
 python scripts/download_dexycb.py --serials 932122061900 932122062010 --depth --skip-common
 
-# all rows of the table above: trains every configuration with 3 seeds, about 15 minutes
-PYTHONPATH=experiments python experiments/final2.py g5
+# final run: every input x every bias remedy, five seeds (about 1 hour), then tables and figures
+PYTHONPATH=experiments python experiments/final3.py final session
+PYTHONPATH=experiments python experiments/final_framerate.py final session
+PYTHONPATH=experiments python experiments/pose_error.py final
+PYTHONPATH=experiments python experiments/make_tables.py final
+PYTHONPATH=experiments python experiments/figures.py final
+PYTHONPATH=experiments python experiments/qualitative.py final --clips 5
 ```
 
-A model trains in about 10 seconds, so ideas are compared with subject-wise cross-validation
+A model trains in well under a minute, so ideas are compared with subject-wise cross-validation
 inside the training subjects (`before_contact/dev.py`); the test subjects are only used for the
-final table. The scripts in `experiments/` are the individual studies, in the order they were run.
+final tables. The scripts in `experiments/` named `g*` are the individual studies, in the order
+they were run; `final2.py` produced the earlier generations in `notes/results/`.
 
 ## What is in here
 
@@ -97,6 +104,8 @@ final table. The scripts in `experiments/` are the individual studies, in the or
 | Streaming model, feature groups, augmentations, two-camera triangulation, depth lifting | `before_contact/stream.py` |
 | Learned causal hand refiner / 3D lifter | `before_contact/refine.py` |
 | Cross-validation harness and the individual studies | `before_contact/dev.py`, `experiments/` |
+| Final evaluation, tables, figures, qualitative examples | `experiments/final3.py`, `make_tables.py`, `figures.py`, `qualitative.py` |
+| Documentation: final results, figures, overview, report and presentation outlines | `docs/` |
 | Running record of every experiment and result | `notes/experiment_log.md`, `notes/results/` |
 
 Not implemented: highlighting the predicted object with a segmentation mask, the
@@ -217,13 +226,12 @@ Both were found while testing the pipeline and are handled in the code.
 
 ## Open decisions for the team
 
-0. **Where 0% of the reach is.** The first recorded frame (current) or the frame the hand starts to
-   move. A quarter of the recordings begin with the subject standing still for 20-35% of the timeline.
-   Both are reported in `notes/results/g5/`.
-0. **Which bias remedy to headline.** The frozen layout model in the loss did best on the development
-   folds; resampling the distractors needs no layout model and is the cleanest on unseen subjects.
-0. **Which sensor set-up is the main result.** One RGB camera, one RGB-D camera, or two RGB cameras
-   with the dataset's calibration.
+Decided for the final results (15 Nov): reach completion is measured from motion onset; the
+headline bias remedy is resampled distractors, with the layout model in the loss reported beside
+it; one RGB-D camera and two RGB cameras are the main set-ups, one RGB camera is reported with them.
+
+Still open: object positions come from the dataset (a detector is the next ablation), and whether
+to try further ideas before the report (listed at the end of `docs/project_overview.md`).
 
 The items below concern the baseline pipeline.
 
@@ -243,6 +251,9 @@ before_contact/     library: dataset readers, preprocessing, samples, model, bas
 scripts/            command-line entry points
 configs/            default.yaml and a one-subject smoke-test config
 tests/              unit tests that build a small synthetic dataset in the DexYCB layout
+experiments/        the individual studies and the final evaluation
+docs/               final results, figures, overview and outlines (start at docs/README.md)
+notes/              experiment log and results of earlier versions
 data/ runs/ results/   created locally, never committed
 ```
 
