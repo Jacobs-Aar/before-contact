@@ -52,7 +52,7 @@ bash scripts/run_all.sh
 | `scripts/extract_pose.py` | Runs Keypoint R-CNN and keeps shoulders, elbows and wrists | ~1.5 h |
 | `scripts/extract_features.py` | Runs the frozen image encoder on whole frames and object crops | ~7 min |
 | `scripts/run_sweep.py` | Trains 6 input types x 5 frame budgets x 3 seeds and evaluates the baselines | ~40 min per seed |
-| `scripts/summarize.py` | Writes `results/summary.md`, `summary.csv` and figures | seconds |
+| `scripts/summarize.py` | Writes `results/summary.md`, `summary.csv` and figures, including accuracy split by whether the table layout alone predicts the target | seconds |
 
 Other useful commands:
 
@@ -132,7 +132,9 @@ Both were found while testing the pipeline and are handled in the code.
    smaller region of the table than distractors. A model that sees only the candidate boxes,
    with no person in view, reaches about 45% on unseen subjects and 57% on held-out recordings
    of training subjects, against 26% for uniform guessing. The `scene` model measures this and is the floor that an
-   early prediction has to beat; uniform chance is not.
+   early prediction has to beat; uniform chance is not. `summarize.py` also reports every method
+   separately on the samples where the layout-only model is right and where it is wrong, which
+   shows whether a method reads the person or the layout.
 
 ## Open decisions for the team
 

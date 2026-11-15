@@ -162,13 +162,14 @@ def run_baselines(cfg: dict, splits: dict[str, list[dict]]) -> list[dict]:
             continue
         for k in cfg["sweep"]["num_frames"]:
             for kind in baselines.BASELINES:
-                acc = []
+                acc, correct = [], []
                 for q in cfg["eval"]["progress"]:
                     p = [baselines.predict(r, sample_frames(r["start"], cutoff_frame(r["start"], r["contact"], q), k), kind)[r["target"]]
                          for r in records]
                     acc.append(float(np.mean(p)))
+                    correct.append([round(float(x), 4) for x in p])
                 rows.append({"name": kind, "split": split, "num_frames": k, "n": len(records),
-                             "progress": list(cfg["eval"]["progress"]), "acc": acc})
+                             "progress": list(cfg["eval"]["progress"]), "acc": acc, "correct": correct})
     return rows
 
 

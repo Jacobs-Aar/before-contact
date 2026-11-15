@@ -8,6 +8,12 @@ Writes to results/:
     summary.md                           accuracy tables (frame budget x reach completion) per split and method
     accuracy_vs_progress_<split>.png     accuracy against reach completion, one panel per frame budget
     accuracy_vs_frames_<split>.png       accuracy against frame budget, one panel per reach completion
+    summary_layout.csv                   the same accuracies split by whether the table layout alone predicts the target
+    accuracy_by_layout_<split>.png       accuracy against reach completion on all / layout-predictable / hard samples
+
+The layout split uses the `scene` runs (candidate boxes only, no person): a sample is
+"predictable" when most of them pick its target and "hard" otherwise. A method that reads
+the person scores about the same on both; one that leans on the layout collapses on "hard".
 
 Splits: test = unseen subjects, test_seen = held-out recordings of training subjects, val = validation.
 """
@@ -21,6 +27,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
 from before_contact.config import load_config
@@ -41,15 +48,19 @@ BASELINE_STYLE = {
 }
 SPLIT_TITLES = {"test": "unseen subjects", "test_seen": "seen subjects, unseen recordings", "val": "validation"}
 PANEL_PROGRESS = (0.3, 0.5, 0.7)
+SUBSETS = {"all": "All samples", "predictable": "Layout alone predicts the target", "hard": "Layout alone predicts wrongly"}
+
+
+def method_name(m: dict) -> str:
+    name = m["modality"] + (" (3D hand)" if m["hand_dim"] == 3 and "hand" in m["modality"] else "")
+    return name if m["temporal"] == "gru" else f"{name} [{m['temporal']}]"
 
 
 def load(cfg: dict) -> pd.DataFrame:
     rows = []
     for path in sorted(Path(cfg["out_dir"]).glob("*/metrics.json")):
         m = json.loads(path.read_text())
-        method = m["modality"] + (" (3D hand)" if m["hand_dim"] == 3 and "hand" in m["modality"] else "")
-        if m["temporal"] != "gru":
-            method += f" [{m['temporal']}]"
+        method = method_name(m)
         for split in SPLIT_TITLES:
             for q, acc in zip(m.get(split, {}).get("progress", []), m.get(split, {}).get("acc", [])):
                 rows.append({"split": split, "kind": "model", "method": method, "num_frames": m["num_frames"],
@@ -66,6 +77,55 @@ def load(cfg: dict) -> pd.DataFrame:
     return (df.groupby(["split", "kind", "method", "num_frames", "progress"], sort=False)
             .agg(acc_mean=("acc", "mean"), acc_std=("acc", "std"), seeds=("seed", "nunique"), n=("n", "first"))
             .reset_index().fillna({"acc_std": 0.0}))
+
+
+def load_by_layout(cfg: dict) -> pd.DataFrame:
+    """Accuracy on all / layout-predictable / hard samples. Empty when there are no `scene` runs."""
+    runs = [json.loads(p.read_text()) for p in sorted(Path(cfg["out_dir"]).glob("*/metrics.json"))]
+    base = Path(cfg["results_dir"]) / "baselines.json"
+    baselines = [b for b in json.loads(base.read_text()) if "correct" in b] if base.exists() else []
+    rows = []
+    for split in SPLIT_TITLES:
+        votes = [m[split]["correct"][0] for m in runs if m["modality"] == "scene" and split in m]
+        if not votes:
+            continue
+        predictable = np.mean(votes, axis=0) > 0.5
+        masks = {"all": np.ones_like(predictable), "predictable": predictable, "hard": ~predictable}
+        entries = [("model", method_name(m), m["num_frames"], m["seed"], m[split]) for m in runs if split in m]
+        entries += [("baseline", b["name"], b["num_frames"], 0, b) for b in baselines if b["split"] == split]
+        for kind, method, k, seed, res in entries:
+            correct = np.asarray(res["correct"], float)  # [progress, sample]
+            for subset, mask in masks.items():
+                if mask.any():
+                    rows += [{"split": split, "kind": kind, "method": method, "num_frames": k, "seed": seed, "subset": subset,
+                              "progress": q, "acc": float(c[mask].mean()), "n": int(mask.sum())}
+                             for q, c in zip(res["progress"], correct)]
+    if not rows:
+        return pd.DataFrame()
+    return (pd.DataFrame(rows).groupby(["split", "kind", "method", "num_frames", "subset", "progress"], sort=False)
+            .agg(acc_mean=("acc", "mean"), acc_std=("acc", "std"), seeds=("seed", "nunique"), n=("n", "first"))
+            .reset_index().fillna({"acc_std": 0.0}))
+
+
+def layout_tables(df: pd.DataFrame, k: int) -> list[str]:
+    lines = [f"# Does a method read the person or the table layout? ({k} frames)", "",
+             "Samples are split by whether the layout-only `scene` models pick the target. A method that "
+             "reads the person scores about the same in both rows; one that leans on the layout collapses on `hard`.", ""]
+    for split, title in SPLIT_TITLES.items():
+        part = df[(df.split == split) & (df.num_frames == k)]
+        if part.empty or split == "val":
+            continue
+        sizes = part.groupby("subset", sort=False).n.first()
+        lines += [f"## {split}: {title} (" + ", ".join(f"{s} {n}" for s, n in sizes.items()) + ")", ""]
+        qs = sorted(part.progress.unique())
+        lines += ["| method | samples | " + " | ".join(f"{100 * q:.0f}%" for q in qs) + " |", "|---|---|" + "---|" * len(qs)]
+        for (kind, method), g in part.groupby(["kind", "method"], sort=False):
+            for subset in ("predictable", "hard"):
+                row = g[g.subset == subset].sort_values("progress")
+                if len(row):
+                    lines.append(f"| {method} | {subset} | " + " | ".join(f"{100 * a:.0f}" for a in row.acc_mean) + " |")
+        lines.append("")
+    return lines
 
 
 def write_tables(df: pd.DataFrame, cfg: dict, out: Path) -> None:
@@ -112,7 +172,7 @@ def plot(df: pd.DataFrame, x: str, panel: str, panels: list, xlabel: str, panel_
     pos = {v: i for i, v in enumerate(ticks)}
     for ax, p in zip(axes[0], panels):
         _style(ax)
-        d = df[(df[panel] - p).abs() < 1e-9]
+        d = df[df[panel] == p]
         for name, (color, dash, label) in BASELINE_STYLE.items():
             g = d[d.method == name].sort_values(x)
             if len(g):
@@ -151,6 +211,20 @@ def main() -> None:
         if panels:
             plot(part, "num_frames", "progress", panels, f"Frames observed ({title})",
                  lambda q: f"{100 * q:.0f}% of the reach completed", str, out / f"accuracy_vs_frames_{split}.png")
+    layout = load_by_layout(cfg)
+    if len(layout):
+        layout.to_csv(out / "summary_layout.csv", index=False, float_format="%.4f")
+        frames = sorted(layout.num_frames.unique())
+        k = cfg["sample"]["num_frames"] if cfg["sample"]["num_frames"] in frames else frames[-1]
+        with open(out / "summary.md", "a") as f:
+            f.write("\n" + "\n".join(layout_tables(layout, k)))
+        for split, title in SPLIT_TITLES.items():
+            part = layout[(layout.split == split) & (layout.num_frames == k)]
+            if part.empty or split == "val":
+                continue
+            sizes = part.groupby("subset", sort=False).n.first()
+            plot(part, "progress", "subset", list(sizes.index), f"Reach completed ({title}, {k} frames)",
+                 lambda s: f"{SUBSETS[s]} (n = {sizes[s]})", lambda q: f"{100 * q:.0f}%", out / f"accuracy_by_layout_{split}.png")
     print((out / "summary.md").read_text())
     print(f"tables and figures written to {out}/")
 
