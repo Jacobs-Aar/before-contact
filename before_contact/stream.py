@@ -214,6 +214,7 @@ class ReachSet:
         self.osize = np.zeros((self.M, MAX_OBJ, 3), np.float32)
         self.omask = np.zeros((self.M, MAX_OBJ), bool)
         self.ocls = np.zeros((self.M, MAX_OBJ), np.int64)       # YCB class id (1-21), 0 = empty slot
+        self.up = np.zeros((self.M, D), np.float32)             # table normal (3D inputs only), set by fit_up
         self.length = np.array([len(p) for p in pts])
         self.y = np.asarray(y)
         for i in range(self.M):
@@ -232,11 +233,27 @@ class ReachSet:
     def subset(self, mask: np.ndarray) -> "ReachSet":
         out = object.__new__(ReachSet)
         out.__dict__.update(self.__dict__)
-        for k in ("pts", "val", "obj", "osize", "omask", "ocls", "length", "y", "subject", "split", "key", "is_right", "cut"):
+        for k in ("pts", "val", "obj", "osize", "omask", "ocls", "up", "length", "y", "subject", "split", "key", "is_right", "cut"):
             setattr(out, k, getattr(self, k)[mask])
         out.meta = [m for m, keep in zip(self.meta, mask) if keep]
         out.M = int(mask.sum())
         return out
+
+
+def fit_up(ds: "ReachSet", group: np.ndarray, toward: np.ndarray) -> None:
+    """Table normal per group of samples that share a coordinate frame (3D inputs).
+
+    The objects rest on the table, so the direction in which their centres vary least is the
+    table normal. `toward` [M, 3] is a point known to be above the table (the camera), used for the sign.
+    """
+    for g in np.unique(group):
+        m = group == g
+        pts = ds.obj[m][ds.omask[m]]
+        centre = pts.mean(0)
+        normal = np.linalg.svd(pts - centre, full_matrices=False)[2][-1]
+        if (toward[m].mean(0) - centre) @ normal < 0:
+            normal = -normal
+        ds.up[m] = normal.astype(np.float32)
 
 
 def _meta(rec: dict) -> dict:
@@ -273,7 +290,9 @@ def build_gt3d(recs: list[dict]) -> ReachSet:
         p, v = gt_points(r, 3)
         P.append(p); V.append(v); O.append(r["obj_center_3d"][r["start"]]); S.append(_box_size(r))
         Y.append(r["target"]); M.append(_meta(r)); C.append(np.asarray(r["ycb_ids"]))
-    return ReachSet(P, V, O, S, Y, M, C)
+    ds = ReachSet(P, V, O, S, Y, M, C)
+    fit_up(ds, np.array([f"{m['serial']}/{r['subject']}" for m, r in zip(M, recs)]), np.zeros((ds.M, 3)))
+    return ds
 
 
 def build_two_view(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
@@ -283,7 +302,7 @@ def build_two_view(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
     for r in recs:
         groups[(r["subject"], r["sequence"])][r["serial"]] = r
     serials = [str(s) for s in cfg["data"]["serials"]]
-    P, V, O, S, Y, M, C = [], [], [], [], [], [], []
+    P, V, O, S, Y, M, C, G, CAM = [], [], [], [], [], [], [], [], []
     for (subject, sequence), g in sorted(groups.items()):
         if any(s not in g for s in serials):
             continue
@@ -299,7 +318,10 @@ def build_two_view(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
         P.append(p3); V.append(v3)
         O.append(to_world(E[a["serial"]], a["obj_center_3d"][a["start"]]).astype(np.float32)); S.append(_box_size(a))
         Y.append(a["target"]); M.append({**_meta(a), "serial": "both"}); C.append(np.asarray(a["ycb_ids"]))
-    return ReachSet(P, V, O, S, Y, M, C)
+        G.append(subject); CAM.append(E[a["serial"]][:, 3])
+    ds = ReachSet(P, V, O, S, Y, M, C)
+    fit_up(ds, np.array(G), np.array(CAM))
+    return ds
 
 
 def depth_path(root: str | Path, rec: dict, t: int) -> Path:
@@ -342,7 +364,9 @@ def build_depth(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
         p3, v3 = lift_with_depth(cfg["data"]["root"], r, p, v)
         P.append(p3); V.append(v3); O.append(r["obj_center_3d"][r["start"]]); S.append(_box_size(r))
         Y.append(r["target"]); M.append(_meta(r)); C.append(np.asarray(r["ycb_ids"]))
-    return ReachSet(P, V, O, S, Y, M, C)
+    ds = ReachSet(P, V, O, S, Y, M, C)
+    fit_up(ds, np.array([f"{m['serial']}/{r['subject']}" for m, r in zip(M, recs)]), np.zeros((ds.M, 3)))
+    return ds
 
 
 # --------------------------------------------------------------------------- features (torch, on device)
@@ -369,11 +393,11 @@ def _hold(x: torch.Tensor, ok: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor
     return torch.gather(x, 1, last.clamp(min=0).unsqueeze(-1).expand_as(x)) * seen.unsqueeze(-1), seen
 
 
-GROUPS = ("dyn", "rel", "shape", "abs", "scene")
+GROUPS = ("dyn", "canon", "rel", "shape", "abs", "scene")
 LAGS = (1, 2, 4, 8)
 
 
-def featurize(pts, val, obj, osize, omask, groups: tuple[str, ...], speed_scale: float = 20.0) -> torch.Tensor:
+def featurize(pts, val, obj, osize, omask, groups: tuple[str, ...], up=None, speed_scale: float = 20.0) -> torch.Tensor:
     """Per frame, side and candidate features [B, T, 2, N, F].
 
     pts [B, T, 2, 24, D], val [B, T, 2, 24], obj [B, N, D], osize [B, N, 3], omask [B, N].
@@ -450,6 +474,43 @@ def featurize(pts, val, obj, osize, omask, groups: tuple[str, ...], speed_scale:
         mg = moving.unsqueeze(3)
         feats += [miss.clamp(max=3.0) * mg, (d0n - length.unsqueeze(3)).clamp(-3, 3) * mg,
                   (tau * moving).unsqueeze(3).expand(B, T, 2, N, 1)]
+    if "canon" in groups:
+        # The trajectory so far, re-expressed for each candidate in a frame that points from the
+        # hand's starting position to that candidate and is scaled by that distance. A reach looks
+        # alike in this frame whatever its direction and length, so the model can ask "does this look
+        # like the start of a reach to this candidate?". Lateral terms are signed by side so that a
+        # mirrored left hand reads like a right hand.
+        u = c - c0
+        d0 = o - c0.unsqueeze(3)                                 # [B, T, 2, N, D]
+        side_sign = torch.tensor([-1.0, 1.0], device=pts.device).view(1, 1, 2, 1, 1)
+        prev = torch.cat([c[:, :1].expand(-1, 2, -1, -1), c[:, :-2]], 1)
+        okv = (torch.cat([torch.zeros_like(seen[:, :2]), seen[:, :-2]], 1) & seen).unsqueeze(-1)
+        v = ((c - prev) / 2 * speed_scale * okv).unsqueeze(3)    # [B, T, 2, 1, D]
+        uu = u.unsqueeze(3)
+        if D == 3:
+            upv = up.view(B, 1, 1, 1, 3)
+            d0h = d0 - (d0 * upv).sum(-1, keepdim=True) * upv
+            Lh = d0h.norm(dim=-1, keepdim=True).clamp(min=0.03)
+            ex = d0h / Lh
+            ey = torch.linalg.cross(upv.expand_as(ex), ex)
+            along, lat, hgt = (uu * ex).sum(-1, keepdim=True) / Lh, (uu * ey).sum(-1, keepdim=True) / Lh * side_sign, (uu * upv).sum(-1, keepdim=True)
+            va, vl, vz = (v * ex).sum(-1, keepdim=True), (v * ey).sum(-1, keepdim=True) * side_sign, (v * upv).sum(-1, keepdim=True)
+            over = ((c.unsqueeze(3) - o) * upv).sum(-1, keepdim=True)        # hand height relative to the candidate
+            vh = (va.pow(2) + vl.pow(2)).sqrt()
+            gate = torch.tanh(vh * 2.0)
+            hgt = hgt.expand(B, T, 2, N, 1)
+            feats += [along.clamp(-2, 3), lat.clamp(-3, 3), hgt * 5, hgt / Lh, over * 5, va, vl, vz.expand(B, T, 2, N, 1),
+                      va / (vh + 1e-3) * gate, vl / (vh + 1e-3) * gate, Lh, (1 - along).clamp(-2, 3) * Lh * 3]
+        else:
+            L = d0.norm(dim=-1, keepdim=True).clamp(min=0.03)
+            ex = d0 / L
+            ey = torch.stack([-ex[..., 1], ex[..., 0]], -1)
+            along, lat = (uu * ex).sum(-1, keepdim=True) / L, (uu * ey).sum(-1, keepdim=True) / L * side_sign
+            va, vl = (v * ex).sum(-1, keepdim=True), (v * ey).sum(-1, keepdim=True) * side_sign
+            vh = (va.pow(2) + vl.pow(2)).sqrt()
+            gate = torch.tanh(vh * 2.0)
+            feats += [along.clamp(-2, 3), lat.clamp(-3, 3), va, vl, va / (vh + 1e-3) * gate, vl / (vh + 1e-3) * gate, L,
+                      (1 - along).clamp(-2, 3) * L * 3]
     if "rel" in groups:
         feats += [d, dist, dist.log1p(), osize.view(B, 1, 1, N, 3).expand(B, T, 2, N, 3)]
     if "shape" in groups:
@@ -531,14 +592,14 @@ DEFAULTS = dict(groups=("dyn", "rel", "shape"), sides="pool", hidden=128, layers
 
 def to_device(ds: ReachSet, device: str) -> dict:
     t = lambda a: torch.from_numpy(a).to(device)
-    return dict(pts=t(ds.pts), val=t(ds.val), obj=t(ds.obj), osize=t(ds.osize), omask=t(ds.omask), ocls=t(ds.ocls), y=t(ds.y).long(),
+    return dict(pts=t(ds.pts), val=t(ds.val), obj=t(ds.obj), osize=t(ds.osize), omask=t(ds.omask), ocls=t(ds.ocls), up=t(ds.up), y=t(ds.y).long(),
                 length=t(ds.length).long(), cut=t(ds.cut).long(), is_right=t(ds.is_right.astype(np.int64)))
 
 
 def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
     pts, val, obj, osize, omask, y, ocls = b["pts"], b["val"], b["obj"], b["osize"], b["omask"], b["y"], b["ocls"]
     B, D, dev = len(pts), pts.shape[-1], pts.device
-    side = b["is_right"]
+    side, up = b["is_right"], b["up"]
     if hp["noise"] > 0:
         pts = pts + torch.randn(pts.shape, generator=gen, device=dev) * hp["noise"]
     if hp["mirror"]:
@@ -549,6 +610,7 @@ def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
         pts = torch.where(flip.view(B, 1, 1, 1, 1), pts.flip(2), pts)
         val = torch.where(flip.view(B, 1, 1, 1), val.flip(2), val)
         obj = obj * sign.view(B, 1, D)
+        up = up * sign.view(B, D)
         side = torch.where(flip, 1 - side, side)
     if hp["jitter"] > 0:    # random rotation / scale / shift of the whole scene: destroys absolute position cues
         ang = (torch.rand(B, generator=gen, device=dev) - 0.5) * 2 * hp["jitter"] * 3.1416
@@ -584,7 +646,7 @@ def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
     if hp["frame_drop"] > 0:   # hide random frames of the pose stream so the model copes with gaps
         hide = torch.rand(val.shape[:2], generator=gen, device=dev) < hp["frame_drop"]
         val = val & ~hide.view(B, -1, 1, 1)
-    return dict(pts=pts, val=val, obj=obj, osize=osize, omask=omask, ocls=ocls, y=y, length=b["length"], is_right=side)
+    return dict(pts=pts, val=val, obj=obj, osize=osize, omask=omask, ocls=ocls, up=up, y=y, length=b["length"], is_right=side)
 
 
 def frame_mask(length: torch.Tensor, T: int) -> torch.Tensor:
@@ -607,7 +669,7 @@ def train_model(train: ReachSet, hp: dict, seed: int = 0, device: str = "cuda", 
     w_t = torch.from_numpy(weights).float().to(device) if weights is not None else None
     teach_t = torch.from_numpy(teacher).float().to(device) if teacher is not None else None
     with torch.no_grad():
-        probe = featurize(data["pts"][:2], data["val"][:2], data["obj"][:2], data["osize"][:2], data["omask"][:2], tuple(hp["groups"]))
+        probe = featurize(data["pts"][:2], data["val"][:2], data["obj"][:2], data["osize"][:2], data["omask"][:2], tuple(hp["groups"]), data["up"][:2])
     model = StreamModel(probe.shape[-1], hp["hidden"], hp["sides"], hp["dropout"], hp["layers"], hp["aux_side"] > 0,
                         hp["class_dim"]).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=hp["lr"], weight_decay=hp["wd"])
@@ -622,7 +684,7 @@ def train_model(train: ReachSet, hp: dict, seed: int = 0, device: str = "cuda", 
             b = {k: (v[idx] if not k.endswith("_bank") else v) for k, v in data.items()}
             fake_ok = bias_t is None and teach_t is None
             b = augment(b, hp if fake_ok else {**hp, "fake_distractors": 0.0, "drop_distractors": 0.0}, gen)
-            x = featurize(b["pts"], b["val"], b["obj"], b["osize"], b["omask"], tuple(hp["groups"]))
+            x = featurize(b["pts"], b["val"], b["obj"], b["osize"], b["omask"], tuple(hp["groups"]), b["up"])
             logits, side = model(x, b["omask"], b["ocls"])
             fm = frame_mask(b["length"], T).float()
             if bias_t is not None and hp["bias_weight"] > 0:
@@ -661,13 +723,13 @@ def predict(model: StreamModel, ds: ReachSet, device: str = "cuda", tta: bool = 
     out = []
     for i in range(0, ds.M, 256):
         sl = slice(i, i + 256)
-        x = featurize(data["pts"][sl], data["val"][sl], data["obj"][sl], data["osize"][sl], data["omask"][sl], tuple(model.hp["groups"]))
+        x = featurize(data["pts"][sl], data["val"][sl], data["obj"][sl], data["osize"][sl], data["omask"][sl], tuple(model.hp["groups"]), data["up"][sl])
         p = F.softmax(model(x, data["omask"][sl], data["ocls"][sl])[0], -1)
         if tta:   # average with the left-right mirrored input
             D = data["pts"].shape[-1]
             sign = torch.ones(D, device=device); sign[0] = -1
             xm = featurize((data["pts"][sl] * sign).flip(2), data["val"][sl].flip(2), data["obj"][sl] * sign, data["osize"][sl],
-                           data["omask"][sl], tuple(model.hp["groups"]))
+                           data["omask"][sl], tuple(model.hp["groups"]), data["up"][sl] * sign)
             p = 0.5 * (p + F.softmax(model(xm, data["omask"][sl], data["ocls"][sl])[0], -1))
         out.append(p.cpu().numpy())
     return np.concatenate(out)

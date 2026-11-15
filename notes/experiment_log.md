@@ -157,3 +157,42 @@ the same accuracy (59.5 vs 58.7 at half-reach) and raises hard-sample accuracy b
 Inverse-probability weighting does nearly as well. This becomes the default; the predictable/hard
 check stays in every table.
 
+### First results with the estimated pose (dev CV, 2 seeds; 04:55)
+
+Extraction finished 04:04 (2,000 recordings, both cameras). Usable keypoints after the border and
+confidence checks: wrists 92-94% of frames, hands 92%. Two-camera triangulation keeps 77%.
+
+| input | training | samples | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| one RGB camera | no debiasing | predictable | 60.6 | 62.8 | 65.9 | 70.2 | 74.8 | 80.6 | 88.0 | 93.5 | 96.3 |
+| one RGB camera | no debiasing | hard | 30.0 | 33.4 | 35.7 | 41.7 | 51.8 | 63.0 | 74.4 | 83.0 | 89.3 |
+| one RGB camera | debiased in the loss | predictable | 39.1 | 41.6 | 44.5 | 50.2 | 58.1 | 67.7 | 79.8 | 88.8 | 93.8 |
+| one RGB camera | debiased in the loss | hard | 31.3 | 36.0 | 41.8 | 46.8 | 58.8 | 68.8 | 79.2 | 87.1 | 91.5 |
+| two RGB cameras | no debiasing | predictable | 52.7 | 55.0 | 54.7 | 62.7 | 70.9 | 82.8 | 93.2 | 98.2 | 99.9 |
+| two RGB cameras | no debiasing | hard | 29.9 | 40.2 | 42.8 | 50.9 | 63.7 | 75.3 | 87.0 | 92.3 | 95.5 |
+| two RGB cameras | debiased in the loss | predictable | 38.5 | 41.6 | 44.8 | 53.8 | 64.5 | 80.1 | 93.8 | 97.7 | 99.9 |
+| two RGB cameras | debiased in the loss | hard | 34.7 | 40.6 | 44.0 | 48.4 | 62.6 | 76.7 | 88.5 | 93.7 | 96.0 |
+
+- With the estimated pose the layout bias is much larger than with the dataset hand (the arms are
+  visible from frame 0, so the model can lean on where the body is relative to the objects); the
+  debiased training again closes the gap completely and lifts hard samples by 5-7 points mid-reach.
+- One RGB camera with estimated pose (58.8 hard at 50%) matches the dataset's 2D hand annotation.
+- A second camera adds about 4 points at 50% and 8-9 from 60% on. Early in the reach it adds little.
+
+### Why the early part is hard (diagnostic, dev set)
+
+| reach completed | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
+|---|---|---|---|---|---|---|---|---|---|
+| share of the hand's travel done, median (one camera, image plane) | 3 | 9 | 20 | 33 | 48 | 62 | 75 | 88 | 96 |
+| straight-line heading rule, 3D, reaching hand known (acc.) | 28 | 30 | 29 | 32 | 37 | 43 | 53 | 64 | 75 |
+| nearest-object rule, 3D, reaching hand known (acc.) | 15 | 16 | 17 | 19 | 22 | 29 | 44 | 70 | 93 |
+
+The hand has done only 10% of its travel at a median 21% of the timeline, and 20% at 30%. The
+straight line from where the hand started to where it is now does not point at the target (the
+hand lifts and arcs), so the learned models are already far above pure geometry. Next: features
+that describe the trajectory in a frame pointing from the start position to each candidate, split
+into along / lateral / vertical parts using the table normal (`canon` group).
+
+One slow lesson: experiments on the CPU take 25 minutes each against 1-2 on the GPU; a set of them
+was stopped and 45 minutes were lost waiting on it after the extraction had finished.
+

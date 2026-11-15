@@ -160,14 +160,16 @@ def test_stream_features_and_model_are_causal():
         obj, osize = torch.randn(B, N, D, generator=g) * 0.3, torch.rand(B, N, 3, generator=g)
         omask = torch.ones(B, N, dtype=torch.bool)
         omask[1, 3] = False
-        groups = ("dyn", "rel", "shape", "abs")
-        x = stream.featurize(pts, val, obj, osize, omask, groups)
+        groups = ("dyn", "canon", "rel", "shape", "abs")
+        up = torch.nn.functional.normalize(torch.randn(B, D, generator=g), dim=-1)
+        x = stream.featurize(pts, val, obj, osize, omask, groups, up)
         model = stream.StreamModel(x.shape[-1], hidden=16, sides="pool", aux_side=True).eval()
         cut = 9
         pts2, val2 = pts.clone(), val.clone()
         pts2[:, cut + 1:] = torch.randn(B, T - cut - 1, 2, stream.NPTS, D, generator=g)
         val2[:, cut + 1:] = ~val[:, cut + 1:]
-        x2 = stream.featurize(pts2, val2, obj, osize, omask, groups)
+        x2 = stream.featurize(pts2, val2, obj, osize, omask, groups, up)
+        assert torch.isfinite(x).all()
         assert torch.allclose(x[:, :cut + 1], x2[:, :cut + 1], atol=1e-6)
         for sides in ("pool", "concat"):
             model = stream.StreamModel(x.shape[-1], hidden=16, sides=sides).eval()
