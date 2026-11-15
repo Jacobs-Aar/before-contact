@@ -404,3 +404,45 @@ training subjects' layouts); resampling the distractors leaves 1-7 and is the be
 combined two-camera row also shows a gap at 10-20% (55/60 vs 34/51). Next: train every input with
 resampling instead (checked on the dev folds first).
 
+### Frame budget in the streaming model (one RGB camera, dev, hard samples; 07:00-07:10)
+
+The model is shown every s-th frame only and holds its last observation in between. Median reach
+is 28 frames, so "by half-reach" the camera has delivered about 14, 7, 3 or 1 frames.
+
+| frames per second | training | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
+|---|---|---|---|---|---|---|---|---|---|
+| 30 | at 30 fps | 39.1 | 43.2 | 48.9 | 58.9 | 69.6 | 79.7 | 86.9 | 91.5 |
+| 15 | at 30 fps | 39.5 | 42.0 | 47.9 | 52.3 | 59.6 | 67.4 | 77.5 | 84.2 |
+| 7.5 | at 30 fps | 33.5 | 36.4 | 39.4 | 40.9 | 46.1 | 53.1 | 65.8 | 72.4 |
+| 30 | mixed rates | 37.7 | 42.6 | 45.7 | 54.2 | 66.1 | 79.1 | 86.7 | 90.1 |
+| 15 | mixed rates | 36.6 | 39.6 | 45.4 | 52.1 | 62.0 | 74.9 | 85.9 | 89.1 |
+| 7.5 | mixed rates | 34.1 | 40.5 | 43.8 | 49.0 | 57.3 | 68.6 | 80.4 | 86.7 |
+| 3.75 | mixed rates | 31.6 | 33.7 | 38.8 | 42.1 | 49.8 | 59.1 | 68.9 | 76.4 |
+| 1.9 | mixed rates | 31.6 | 32.1 | 31.6 | 32.1 | 37.5 | 44.7 | 50.8 | 55.7 |
+
+Unlike v1 (where 1 and 16 frames were within a few points), the streaming model does use the
+frames: a model trained for mixed rates loses about 2 points at 15 fps and 5-9 at 7.5 fps
+mid-reach, and one frame every quarter second halves the lead over chance. A model trained only
+at 30 fps breaks down quickly when given fewer frames, so the rate has to be varied in training.
+Training for mixed rates costs 3-5 points at the full rate.
+
+### Bias removal without a layout model, for every input (dev, hard samples, 2 seeds; 07:10-07:22)
+
+| input | training | 20% | 30% | 40% | 50% | 60% | 70% | predictable at 10% / hard at 10% |
+|---|---|---|---|---|---|---|---|---|
+| two cameras, triangulated | layout model in the loss | 39.5 | 44.9 | 48.9 | 62.7 | 77.0 | 88.5 | 39.0 / 33.5 |
+| two cameras, triangulated | resampled distractors | 40.6 | 44.2 | 49.1 | 59.6 | 71.4 | 81.0 | 40.4 / 36.5 |
+| learned lift | layout model in the loss | 37.6 | 42.0 | 47.0 | 60.0 | 71.1 | 81.7 | 38.7 / 32.9 |
+| learned lift | resampled distractors | 34.5 | 41.1 | 46.0 | 56.7 | 69.0 | 77.9 | 42.1 / 31.6 |
+| depth lift | layout model in the loss | 43.9 | 46.0 | 50.8 | 61.2 | 70.0 | 80.3 | 38.0 / 39.8 |
+| depth lift | resampled distractors | 41.5 | 44.8 | 48.9 | 57.4 | 69.2 | 79.6 | 40.6 / 36.5 |
+| one RGB, 2D | layout model in the loss | 39.1 | 43.1 | 48.8 | 58.5 | 69.2 | 79.2 | 38.4 / 34.6 |
+| one RGB, 2D | resampled distractors | 38.1 | 42.0 | 46.5 | 57.0 | 67.8 | 79.6 | 36.1 / 31.7 |
+
+On the dev folds the layout-model loss is equal or better for every input, clearly so for the 3D
+inputs from mid-reach (the pool of target positions mixes coordinate frames of different
+calibration sessions, so resampled distractors are sometimes implausible in 3D). Adding synthetic
+extra candidates changes nothing. Decision: keep the layout-model loss as the default, as the dev
+folds say; report resampling next to it. (On the test subjects resampling was the better of the
+two early in the reach for the one-camera 2D model; that observation is not used to choose.)
+

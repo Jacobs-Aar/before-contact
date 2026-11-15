@@ -18,7 +18,10 @@ import torch
 import torch.nn as nn
 
 from . import dexycb
-from .stream import HAND0, NPTS, ReachSet, _box_size, _meta, clean_identity, fit_up, wb_points
+from pathlib import Path
+
+from .stream import (HAND0, NPTS, ReachSet, _box_size, _meta, clean_identity, extrinsics, fit_up, sample_key,
+                     triangulate_pair, wb_points)
 
 W, H = dexycb.IMG_W, dexycb.IMG_H
 
@@ -67,31 +70,84 @@ def side_arrays(rec: dict):
     return out
 
 
-def training_tensors(recs: list[dict]):
-    """Reaching-side sequences with their annotated targets."""
+def triangulated_targets(recs: list[dict], cfg: dict) -> dict:
+    """Hand joints triangulated from the two cameras, expressed in each camera's own frame.
+
+    {sample key: (xyz [T, 2, 21, 3], valid [T, 2, 21])}. Used only as training targets for the
+    single-camera lifter: they exist on every frame both cameras see the hand, including the
+    early frames the dataset does not annotate.
+    """
+    from collections import defaultdict
+    groups = defaultdict(dict)
+    for r in recs:
+        groups[(r["subject"], r["sequence"])][r["serial"]] = r
+    serials = [str(x) for x in cfg["data"]["serials"]]
+    out = {}
+    for (subject, sequence), g in groups.items():
+        if any(x not in g for x in serials):
+            continue
+        a, b = g[serials[0]], g[serials[1]]
+        b2 = {**b, "contact": a["contact"], "start": a["start"]}
+        E = extrinsics(cfg["data"]["root"], dexycb.load_meta(Path(cfg["data"]["root"]) / subject / sequence)["extrinsics"])
+        pa, va = wb_points(a)
+        pb, vb = wb_points(b2)
+        va, vb = clean_identity(pa, va), clean_identity(pb, vb)
+        p3, v3 = triangulate_pair(pa, va, pb, vb, E[a["serial"]], E[b["serial"]], a["intrinsics"], b["intrinsics"])
+        for r in (a, b):
+            Er = E[r["serial"]]
+            cam = (p3[:, :, HAND0:] - Er[:, 3]) @ Er[:, :3]            # world -> this camera
+            out[sample_key(r)] = (cam.astype(np.float32), v3[:, :, HAND0:])
+    return out
+
+
+def training_tensors(recs: list[dict], tri: dict | None = None):
+    """One sequence per (recording, side) with its targets.
+
+    2D targets: the dataset annotation (reaching side, where it exists). 3D targets per joint: the
+    annotation where it exists, otherwise the two-camera triangulation if `tri` is given.
+    """
     T = max(r["contact"] - r["start"] for r in recs)
-    n = len(recs)
+    sides = (0, 1) if tri is not None else (None,)
+    n = len(recs) * len(sides)
     kp, val = np.zeros((n, T, NPTS, 2), np.float32), np.zeros((n, T, NPTS), bool)
-    t2, t3, ok = np.zeros((n, T, 21, 2), np.float32), np.zeros((n, T, 21, 3), np.float32), np.zeros((n, T), bool)
+    t2, t3 = np.zeros((n, T, 21, 2), np.float32), np.zeros((n, T, 21, 3), np.float32)
+    ok2, ok3 = np.zeros((n, T), bool), np.zeros((n, T, 21), bool)
     intr = np.zeros((n, 4), np.float32)
-    for i, r in enumerate(recs):
-        side = int(r["is_right"])
-        ps, vs, k = side_arrays(r)[side]
+    i = 0
+    for r in recs:
+        reach = int(r["is_right"])
+        arrays = side_arrays(r)
         s, c = r["start"], r["contact"]
         L = c - s
-        j2, j3 = r["joint_2d"][s:c].copy(), r["joint_3d"][s:c].copy()
-        if side == 0:
-            j2[..., 0] = W - 1 - j2[..., 0]
-            j3[..., 0] *= -1
-        kp[i, :L], val[i, :L], intr[i] = _norm(ps), vs, k
-        good = r["hand_valid"][s:c] & (vs[:, HAND0:].sum(-1) >= 8)
-        t2[i, :L][good], t3[i, :L][good], ok[i, :L] = _norm(j2[good]), j3[good], good
-    return kp, val, intr, t2, t3, ok
+        for side in sides:
+            side = reach if side is None else side
+            ps, vs, k = arrays[side]
+            kp[i, :L], val[i, :L], intr[i] = _norm(ps), vs, k
+            seen = vs[:, HAND0:].sum(-1) >= 8
+            if tri is not None and sample_key(r) in tri:
+                xyz, v = tri[sample_key(r)]
+                n_ = min(L, len(xyz))
+                tx = xyz[:n_, side].copy()
+                if side == 0:
+                    tx[..., 0] *= -1
+                m = v[:n_, side] & seen[:n_, None]
+                t3[i, :n_][m], ok3[i, :n_] = tx[m], m
+            if side == reach:
+                j2, j3 = r["joint_2d"][s:c].copy(), r["joint_3d"][s:c].copy()
+                if side == 0:
+                    j2[..., 0] = W - 1 - j2[..., 0]
+                    j3[..., 0] *= -1
+                good = r["hand_valid"][s:c] & seen
+                t2[i, :L][good], ok2[i, :L] = _norm(j2[good]), good
+                t3[i, :L][good], ok3[i, :L][good] = j3[good], True
+            i += 1
+    return kp, val, intr, t2, t3, ok2, ok3
 
 
-def train_refiner(recs: list[dict], epochs: int = 60, seed: int = 0, device: str = "cuda", noise: float = 0.004) -> Refiner:
+def train_refiner(recs: list[dict], epochs: int = 60, seed: int = 0, device: str = "cuda", noise: float = 0.004,
+                  tri: dict | None = None) -> Refiner:
     torch.manual_seed(seed)
-    kp, val, intr, t2, t3, ok = (torch.from_numpy(a).to(device) for a in training_tensors(recs))
+    kp, val, intr, t2, t3, ok2, ok3 = (torch.from_numpy(a).to(device) for a in training_tensors(recs, tri))
     model = Refiner().to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=2e-3, weight_decay=1e-2)
     steps = epochs * ((len(kp) + 63) // 64)
@@ -103,13 +159,13 @@ def train_refiner(recs: list[dict], epochs: int = 60, seed: int = 0, device: str
             idx = perm[i:i + 64]
             x = kp[idx] + torch.randn_like(kp[idx]) * noise
             j2, j3 = model(x, val[idx], intr[idx])
-            m = ok[idx].view(-1, kp.shape[1], 1, 1).float()
-            denom = m.sum().clamp(min=1) * 21
-            loss = ((j2 - t2[idx]).abs() * m).sum() / denom * 10 + ((j3 - t3[idx]).abs() * m).sum() / denom * 10
-            # steadiness: the change between consecutive frames should match the annotation's change
-            mm = (ok[idx][:, 1:] & ok[idx][:, :-1]).view(-1, kp.shape[1] - 1, 1, 1).float()
+            m2 = ok2[idx].view(-1, kp.shape[1], 1, 1).float()
+            m3 = ok3[idx].unsqueeze(-1).float()
+            loss = ((j2 - t2[idx]).abs() * m2).sum() / (m2.sum().clamp(min=1) * 21) * 10 + ((j3 - t3[idx]).abs() * m3).sum() / m3.sum().clamp(min=1) * 10
+            # steadiness: the change between consecutive frames should match the target's change
+            mm = (ok3[idx][:, 1:] & ok3[idx][:, :-1]).unsqueeze(-1).float()
             dv = (j3[:, 1:] - j3[:, :-1]) - (t3[idx][:, 1:] - t3[idx][:, :-1])
-            loss = loss + (dv.abs() * mm).sum() / (mm.sum().clamp(min=1) * 21) * 30
+            loss = loss + (dv.abs() * mm).sum() / mm.sum().clamp(min=1) * 30
             opt.zero_grad(set_to_none=True)
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -143,7 +199,8 @@ def apply_refiner(model: Refiner, rec: dict, device: str = "cuda"):
     return pts2, pts3, val
 
 
-def build_refined(recs: list[dict], folds=((1, 5), (2, 6), (3, 7), (4, 10)), test_subjects=(8, 9), seed: int = 0, device: str = "cuda"):
+def build_refined(recs: list[dict], folds=((1, 5), (2, 6), (3, 7), (4, 10)), test_subjects=(8, 9), seed: int = 0, device: str = "cuda",
+                  tri: dict | None = None):
     """Refine every recording with a network that never saw that recording's subject.
 
     Training subjects are refined out-of-fold (four refiners); test subjects by a refiner trained
@@ -156,7 +213,7 @@ def build_refined(recs: list[dict], folds=((1, 5), (2, 6), (3, 7), (4, 10)), tes
     groups.append((test_subjects, [i for i in range(len(recs)) if subj[i] in test_subjects]))
     for held, idx in groups:
         train = [recs[i] for i in range(len(recs)) if subj[i] not in held and subj[i] not in test_subjects and split_ok[i]]
-        model = train_refiner(train, seed=seed, device=device)
+        model = train_refiner(train, seed=seed, device=device, tri=tri)
         for i in idx:
             out[i] = apply_refiner(model, recs[i], device)
     P2, P3, V, O2, O3, S, Y, M, C = [], [], [], [], [], [], [], [], []

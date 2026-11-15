@@ -41,12 +41,23 @@ def _refined(which: int):
     return dev.cached("refined", build)[which]
 
 
+def _refined_tri(which: int):
+    """The lifter trained with two-camera triangulation as extra 3D targets (still one camera in, at test time)."""
+    from before_contact import refine
+    def build():
+        ds2, ds3, report = refine.build_refined(recs(), tri=refine.triangulated_targets(recs(), cfg))
+        print("lifter with triangulated targets, out-of-fold, median / 90th percentile:", {k: (round(a, 3), round(b, 3)) for k, (a, b) in report.items()}, flush=True)
+        return ds2, ds3, report
+    return dev.cached("refined_tri", build)[which]
+
+
+BUILDERS["lift3d"] = lambda: _refined_tri(1)
 BUILDERS["ref2d"] = lambda: _refined(0)
 BUILDERS["ref3d"] = lambda: _refined(1)
 
 
 def dataset(name: str) -> stream.ReachSet:
-    if name in ("ref2d", "ref3d"):
+    if name in ("ref2d", "ref3d", "lift3d"):
         return BUILDERS[name]()
     return dev.cached(name, BUILDERS[name])
 
