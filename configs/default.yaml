@@ -52,6 +52,7 @@ pose:
 
 wholebody:
   mode: performance   # rtmlib preset: performance | balanced | lightweight
+  frames_after_contact: 8
 
 rgb:
   encoder: resnet18      # resnet18 | resnet50 | dinov2_vits14 (frozen)

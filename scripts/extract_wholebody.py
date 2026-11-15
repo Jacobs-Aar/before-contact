@@ -19,6 +19,7 @@ Output: data/pose_wb/<serial>/<subject>__<sequence>.npz with
                      (body 0-16, feet 17-22, face 23-90, left hand 91-111, right hand 112-132)
     score [T, 133]   keypoint confidence
     persons [T]      number of people detected (0 = nothing found, row left at zero)
+Frames later than shortly after contact are not processed and stay at zero.
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ from tqdm import tqdm
 
 from before_contact import dexycb
 from before_contact.config import load_config
-from before_contact.preprocess import last_needed_frame, load_records
+from before_contact.preprocess import contact_from_distance, last_needed_frame, load_records
 
 ARMS = slice(5, 11)
 
@@ -60,6 +61,9 @@ def main() -> None:
     model = Wholebody(mode=cfg["wholebody"]["mode"], backend="onnxruntime", device="cuda")
     for rec in tqdm(todo, desc="whole-body pose", mininterval=30):
         last = last_needed_frame(rec, cfg["contact"]["motion_threshold"])
+        touch = contact_from_distance(rec["obj_dist"][:, rec["target"]], rec["hand_valid"], cfg["contact"]["distance_threshold"])
+        if touch >= 0:   # nothing after contact is ever shown to a model; keep a short margin
+            last = min(last, touch + cfg["wholebody"]["frames_after_contact"])
         kp = np.zeros((rec["num_frames"], 133, 2), np.float32)
         score = np.zeros((rec["num_frames"], 133), np.float32)
         persons = np.zeros(rec["num_frames"], np.int16)

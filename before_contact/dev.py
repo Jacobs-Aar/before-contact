@@ -11,6 +11,7 @@ subjects are never used to make a choice. Every experiment is appended to a JSON
 from __future__ import annotations
 
 import json
+import os
 import pickle
 import time
 from pathlib import Path
@@ -21,6 +22,7 @@ from . import stream
 from .stream import PROGRESS, ReachSet
 
 FOLDS = ((1, 5), (2, 6), (3, 7), (4, 10))
+DEVICE = os.environ.get("BC_DEVICE", "cuda")
 SCENE_HP = dict(groups=("scene",), sides="concat", epochs=30, noise=0.0)
 
 
@@ -46,10 +48,10 @@ def cv_predict(ds: ReachSet, hp: dict, seeds=(0,), bias: np.ndarray | None = Non
         te = np.isin(ds.subject, held)
         tr = ~te
         for si, seed in enumerate(seeds):
-            m = stream.train_model(ds.subset(tr), hp, seed, bias=None if bias is None else bias[tr],
+            m = stream.train_model(ds.subset(tr), hp, seed, device=DEVICE, bias=None if bias is None else bias[tr],
                                    weights=None if weights is None else weights[tr],
                                    teacher=None if teacher is None else teacher[tr])
-            out[si, te] = stream.predict(m, ds.subset(te), tta=tta)
+            out[si, te] = stream.predict(m, ds.subset(te), device=DEVICE, tta=tta)
     return out
 
 

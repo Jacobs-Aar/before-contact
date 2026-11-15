@@ -84,3 +84,76 @@ the first tenth of the reach). Where the annotation exists: hand-centre error 3-
 fingertip error 6-8 px. Failure case: a hand outside the image has its keypoints piled on the border.
 Speed: 19 frames/s on an RTX 2080.
 
+## Generation 2: streaming pipeline (`before_contact/stream.py`, `before_contact/dev.py`)
+
+Built 2026-11-15, 02:20-03:15. The v1 code is untouched; the new pipeline sits beside it.
+
+What changed
+- Person input from the whole-body estimator: both arms and both hands on every frame.
+  `scripts/extract_wholebody.py` (runs in `envs/pose`), about 19 frames/s, both cameras.
+- A causal model over every frame of the reach with a loss at every frame, instead of one
+  prediction from K sampled frames. One forward pass gives the whole accuracy curve.
+- Data held in memory and features computed on the GPU: a model trains in about 8 s, a
+  cross-validated experiment in 75 s.
+- Feature groups: `dyn` (motion relative to each candidate), `rel` (hand-to-candidate offsets),
+  `shape` (hand and arm configuration), `abs` (absolute positions), `scene` (layout-only control).
+- Two-camera input: the two estimates are triangulated with the dataset calibration; the
+  left/right pairing between views and each joint are checked by how well the rays meet.
+- Single RGB-D input: keypoints lifted with the camera's depth image (depth downloaded for both cameras).
+- Exact ties share credit (an all-zero input used to score "index 0", which is the target 28% of the time).
+
+Development protocol. Ideas are compared by subject-wise cross-validation inside the eight training
+subjects (pairs (1,5) (2,6) (3,7) (4,10); 1,436 samples; `test_seen` recordings excluded). The test
+subjects are not looked at until a configuration is fixed. "Predictable"/"hard" on the dev set come
+from a layout-only model run through the same folds (55% predictable).
+
+Bug found and fixed. First results were implausible (85% at 10% of the reach). A causality check
+showed a feature read the hand's final position before the hand had first been seen. Fixed, and
+`tests/test_pipeline.py::test_stream_features_and_model_are_causal` now checks that changing later
+frames cannot change earlier features or predictions.
+
+### Upper bound with the dataset hand keypoints (dev CV, 1 seed)
+
+| input, features | samples | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
+|---|---|---|---|---|---|---|---|---|---|---|
+| layout only | predictable | 97.5 | 96.5 | 95.6 | 95.0 | 94.5 | 94.2 | 94.0 | 93.4 | 93.4 |
+| layout only | hard | 4.0 | 4.8 | 4.9 | 5.4 | 5.9 | 5.9 | 6.3 | 6.8 | 6.8 |
+| 2D hand, dyn+rel+shape | predictable | 35.5 | 40.6 | 46.1 | 55.7 | 68.9 | 82.6 | 92.1 | 95.3 | 97.1 |
+| 2D hand, dyn+rel+shape | hard | 28.9 | 30.8 | 36.7 | 43.3 | 54.9 | 68.3 | 80.3 | 89.0 | 93.7 |
+| 2D hand, + abs | predictable | 41.1 | 46.6 | 53.0 | 64.5 | 76.0 | 87.0 | 93.2 | 95.6 | 97.5 |
+| 2D hand, + abs | hard | 29.7 | 31.9 | 35.9 | 42.2 | 53.6 | 68.9 | 79.2 | 88.0 | 93.1 |
+| 2D hand, dyn only | predictable | 31.0 | 35.3 | 37.1 | 43.0 | 51.4 | 66.5 | 81.8 | 92.0 | 95.6 |
+| 2D hand, dyn only | hard | 28.4 | 29.3 | 32.1 | 39.2 | 52.0 | 65.7 | 77.7 | 87.4 | 93.5 |
+| 3D hand, dyn+rel+shape | predictable | 34.3 | 39.4 | 44.7 | 57.1 | 72.0 | 88.6 | 95.3 | 98.6 | 99.2 |
+| 3D hand, dyn+rel+shape | hard | 32.6 | 37.1 | 45.1 | 52.7 | 67.8 | 82.3 | 91.7 | 96.6 | 98.6 |
+
+- Absolute positions add accuracy only on predictable samples: they are a pure layout channel.
+- Without them the streaming model is already above v1 on hard samples (v1 hand: 54 at 50%, 66 at 60%).
+- Depth is worth about 13 points at half-reach on hard samples.
+
+### Removing the layout bias (2D dataset hand, dyn+rel+shape, dev CV, 1 seed)
+
+| training | samples | 30% | 40% | 50% | 60% | 70% | 80% |
+|---|---|---|---|---|---|---|---|
+| reference | predictable | 46.1 | 55.7 | 68.9 | 82.6 | 92.1 | 95.3 |
+| reference | hard | 36.7 | 43.3 | 54.9 | 68.3 | 80.3 | 89.0 |
+| no offsets (dyn+shape) | predictable | 37.2 | 44.0 | 54.9 | 64.0 | 80.0 | 90.4 |
+| no offsets (dyn+shape) | hard | 34.4 | 41.4 | 52.1 | 64.6 | 76.7 | 85.1 |
+| synthetic distractors in empty slots | predictable | 44.6 | 55.5 | 67.2 | 80.1 | 90.0 | 95.6 |
+| synthetic distractors in empty slots | hard | 35.9 | 45.2 | 56.9 | 71.2 | 83.1 | 90.1 |
+| frozen layout model added to the logits in training | predictable | 37.4 | 47.6 | 59.5 | 72.4 | 85.5 | 93.2 |
+| frozen layout model added to the logits in training | hard | 37.5 | 46.6 | 58.7 | 71.5 | 83.5 | 90.3 |
+| loss weighted by 1 / layout probability of the target | predictable | 39.0 | 49.6 | 61.3 | 73.9 | 86.4 | 93.4 |
+| loss weighted by 1 / layout probability of the target | hard | 36.4 | 45.5 | 58.6 | 71.1 | 83.7 | 90.3 |
+| synthetic distractors + weights | predictable | 36.3 | 46.9 | 60.9 | 74.3 | 86.0 | 93.9 |
+| synthetic distractors + weights | hard | 37.3 | 45.6 | 59.1 | 72.6 | 83.7 | 90.3 |
+| scene jitter (rotate/scale/shift) | predictable | 45.0 | 54.6 | 67.7 | 79.3 | 90.2 | 94.5 |
+| scene jitter (rotate/scale/shift) | hard | 36.1 | 42.7 | 59.1 | 70.2 | 82.2 | 89.3 |
+
+Conclusion. The bias can be removed while training on every sample. Adding a frozen layout-only
+model's log-probabilities to the logits during training (so the motion model is only rewarded for
+what layout cannot explain, and is used alone at test time) brings predictable and hard samples to
+the same accuracy (59.5 vs 58.7 at half-reach) and raises hard-sample accuracy by 3-4 points.
+Inverse-probability weighting does nearly as well. This becomes the default; the predictable/hard
+check stays in every table.
+

@@ -203,7 +203,7 @@ class ReachSet:
     y [M] target index     length [M] frames from start to contact-1
     """
 
-    def __init__(self, pts, val, obj, osize, y, meta):
+    def __init__(self, pts, val, obj, osize, y, meta, ocls=None):
         self.M = len(pts)
         self.T = max(len(p) for p in pts)
         D = pts[0].shape[-1]
@@ -213,12 +213,15 @@ class ReachSet:
         self.obj = np.zeros((self.M, MAX_OBJ, D), np.float32)
         self.osize = np.zeros((self.M, MAX_OBJ, 3), np.float32)
         self.omask = np.zeros((self.M, MAX_OBJ), bool)
+        self.ocls = np.zeros((self.M, MAX_OBJ), np.int64)       # YCB class id (1-21), 0 = empty slot
         self.length = np.array([len(p) for p in pts])
         self.y = np.asarray(y)
         for i in range(self.M):
             n = len(obj[i])
             self.pts[i, : len(pts[i])], self.val[i, : len(pts[i])] = pts[i], val[i]
             self.obj[i, :n], self.osize[i, :n], self.omask[i, :n] = obj[i], osize[i], True
+            if ocls is not None:
+                self.ocls[i, :n] = ocls[i]
         self.meta = meta  # list of dicts: key, subject (1-10), seq_index, serial, split, is_right
         self.subject = np.array([m["subject"] for m in meta])
         self.split = np.array([m["split"] for m in meta])
@@ -229,7 +232,7 @@ class ReachSet:
     def subset(self, mask: np.ndarray) -> "ReachSet":
         out = object.__new__(ReachSet)
         out.__dict__.update(self.__dict__)
-        for k in ("pts", "val", "obj", "osize", "omask", "length", "y", "subject", "split", "key", "is_right", "cut"):
+        for k in ("pts", "val", "obj", "osize", "omask", "ocls", "length", "y", "subject", "split", "key", "is_right", "cut"):
             setattr(out, k, getattr(self, k)[mask])
         out.meta = [m for m, keep in zip(self.meta, mask) if keep]
         out.M = int(mask.sum())
@@ -249,7 +252,7 @@ def _box_size(rec: dict) -> np.ndarray:
 
 def build_2d(recs: list[dict], source: str = "wb", clean: bool = True) -> ReachSet:
     """Single-camera, image-plane inputs. source: wb (estimator) | gt (dataset hand annotation)."""
-    P, V, O, S, Y, M = [], [], [], [], [], []
+    P, V, O, S, Y, M, C = [], [], [], [], [], [], []
     for r in recs:
         if source == "wb":
             p, v = wb_points(r)
@@ -259,18 +262,18 @@ def build_2d(recs: list[dict], source: str = "wb", clean: bool = True) -> ReachS
             p, v = gt_points(r, 2)
         P.append(_norm_px(p)); V.append(v)
         O.append(_norm_px(r["obj_center_2d"][r["start"]])); S.append(_box_size(r))
-        Y.append(r["target"]); M.append(_meta(r))
-    return ReachSet(P, V, O, S, Y, M)
+        Y.append(r["target"]); M.append(_meta(r)); C.append(np.asarray(r["ycb_ids"]))
+    return ReachSet(P, V, O, S, Y, M, C)
 
 
 def build_gt3d(recs: list[dict]) -> ReachSet:
     """Dataset 3D hand annotation, camera frame, metres (upper bound)."""
-    P, V, O, S, Y, M = [], [], [], [], [], []
+    P, V, O, S, Y, M, C = [], [], [], [], [], [], []
     for r in recs:
         p, v = gt_points(r, 3)
         P.append(p); V.append(v); O.append(r["obj_center_3d"][r["start"]]); S.append(_box_size(r))
-        Y.append(r["target"]); M.append(_meta(r))
-    return ReachSet(P, V, O, S, Y, M)
+        Y.append(r["target"]); M.append(_meta(r)); C.append(np.asarray(r["ycb_ids"]))
+    return ReachSet(P, V, O, S, Y, M, C)
 
 
 def build_two_view(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
@@ -280,7 +283,7 @@ def build_two_view(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
     for r in recs:
         groups[(r["subject"], r["sequence"])][r["serial"]] = r
     serials = [str(s) for s in cfg["data"]["serials"]]
-    P, V, O, S, Y, M = [], [], [], [], [], []
+    P, V, O, S, Y, M, C = [], [], [], [], [], [], []
     for (subject, sequence), g in sorted(groups.items()):
         if any(s not in g for s in serials):
             continue
@@ -295,8 +298,51 @@ def build_two_view(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
         p3, v3 = triangulate_pair(pa, va, pb, vb, E[a["serial"]], E[b["serial"]], a["intrinsics"], b["intrinsics"])
         P.append(p3); V.append(v3)
         O.append(to_world(E[a["serial"]], a["obj_center_3d"][a["start"]]).astype(np.float32)); S.append(_box_size(a))
-        Y.append(a["target"]); M.append({**_meta(a), "serial": "both"})
-    return ReachSet(P, V, O, S, Y, M)
+        Y.append(a["target"]); M.append({**_meta(a), "serial": "both"}); C.append(np.asarray(a["ycb_ids"]))
+    return ReachSet(P, V, O, S, Y, M, C)
+
+
+def depth_path(root: str | Path, rec: dict, t: int) -> Path:
+    return Path(root) / rec["subject"] / rec["sequence"] / rec["serial"] / f"aligned_depth_to_color_{t:06d}.png"
+
+
+def lift_with_depth(root: str, rec: dict, pts: np.ndarray, val: np.ndarray, win: int = 3, max_range: float = 2.5):
+    """Lift one camera's 2D keypoints [T, 2, 24, 2] to camera-frame 3D with that camera's depth image.
+
+    Depth is the median of the valid readings in a small window around the keypoint; a keypoint
+    with no reading there, or one further than `max_range` metres, is dropped.
+    """
+    from PIL import Image
+    fx, fy, cx, cy = rec["intrinsics"]
+    out = np.zeros(pts.shape[:-1] + (3,), np.float32)
+    ok = np.zeros(val.shape, bool)
+    for i in range(len(pts)):
+        path = depth_path(root, rec, rec["start"] + i)
+        if not path.exists():
+            continue
+        depth = np.asarray(Image.open(path)).astype(np.float32) / 1000.0
+        for s, j in zip(*np.nonzero(val[i])):
+            u, v = int(round(pts[i, s, j, 0])), int(round(pts[i, s, j, 1]))
+            patch = depth[max(v - win, 0): v + win + 1, max(u - win, 0): u + win + 1]
+            patch = patch[(patch > 0.1) & (patch < max_range)]
+            if patch.size:
+                z = float(np.median(patch))
+                out[i, s, j] = ((pts[i, s, j, 0] - cx) / fx * z, (pts[i, s, j, 1] - cy) / fy * z, z)
+                ok[i, s, j] = True
+    return out, ok
+
+
+def build_depth(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
+    """Single RGB-D camera: estimated keypoints lifted to camera-frame 3D with the depth image."""
+    P, V, O, S, Y, M, C = [], [], [], [], [], [], []
+    for r in recs:
+        p, v = wb_points(r)
+        if clean:
+            v = clean_identity(p, v)
+        p3, v3 = lift_with_depth(cfg["data"]["root"], r, p, v)
+        P.append(p3); V.append(v3); O.append(r["obj_center_3d"][r["start"]]); S.append(_box_size(r))
+        Y.append(r["target"]); M.append(_meta(r)); C.append(np.asarray(r["ycb_ids"]))
+    return ReachSet(P, V, O, S, Y, M, C)
 
 
 # --------------------------------------------------------------------------- features (torch, on device)
@@ -375,6 +421,35 @@ def featurize(pts, val, obj, osize, omask, groups: tuple[str, ...], speed_scale:
         fore = _unit(wrist - elbow) * arm_ok.unsqueeze(-1)
         dw = _unit(o - wrist.unsqueeze(3))
         feats.append((fore.unsqueeze(3) * dw).sum(-1, keepdim=True))
+        # where the hand itself points: wrist -> middle knuckle, and (in 3D) the palm normal
+        k_ok = (val[..., HAND0] & val[..., HAND0 + 9]).unsqueeze(-1)
+        axis = _unit(pts[..., HAND0 + 9, :] - pts[..., HAND0, :]) * k_ok
+        feats.append((axis.unsqueeze(3) * dn).sum(-1, keepdim=True))
+        if D == 3:
+            p_ok = k_ok & (val[..., HAND0 + 5] & val[..., HAND0 + 17]).unsqueeze(-1)
+            normal = _unit(torch.linalg.cross(pts[..., HAND0 + 5, :] - pts[..., HAND0, :], pts[..., HAND0 + 17, :] - pts[..., HAND0, :])) * p_ok
+            feats.append((normal.unsqueeze(3) * dn).sum(-1, keepdim=True).abs())
+        # Minimum-jerk extrapolation. A point-to-point reach follows x(t) = x0 + L s(tau), with
+        # s(tau) = 10 tau^3 - 15 tau^4 + 6 tau^5. Distance covered, current speed and elapsed time
+        # then fix tau, since u / (v t) = (10 - 15 tau + 6 tau^2) / (30 (1 - tau)^2), and with tau the
+        # total length L of the reach. The predicted end point is compared with every candidate.
+        tt = torch.arange(T, device=pts.device, dtype=pts.dtype).view(1, T, 1, 1)
+        seen_t, _ = _first_valid(tt.expand(B, T, 2, 1).contiguous(), seen)
+        elapsed = (tt - seen_t).clamp(min=0)
+        prev2 = torch.cat([c[:, :1].expand(-1, 2, -1, -1), c[:, :-2]], 1)
+        v2 = ((c - prev2) / 2).norm(dim=-1, keepdim=True)
+        ratio = (un / (v2 * elapsed + 1e-6)).clamp(1 / 3 + 1e-4, 50.0)
+        # invert g(tau) = (10 - 15 tau + 6 tau^2) / (30 (1 - tau)^2): (30 r - 6) tau^2 + (15 - 60 r) tau + (30 r - 10) = 0
+        qa, qb, qc = 30 * ratio - 6, 15 - 60 * ratio, 30 * ratio - 10
+        tau = ((-qb - (qb * qb - 4 * qa * qc).clamp(min=0).sqrt()) / (2 * qa)).clamp(0.02, 0.98)
+        stau = 10 * tau ** 3 - 15 * tau ** 4 + 6 * tau ** 5
+        moving = (torch.tanh(un * 10.0) * (elapsed > 1)).detach()
+        length = (un / stau.clamp(min=1e-3)).clamp(max=3.0)
+        end = c0 + _unit(u) * length                                   # [B, T, 2, D]
+        miss = (o - end.unsqueeze(3)).norm(dim=-1, keepdim=True)
+        mg = moving.unsqueeze(3)
+        feats += [miss.clamp(max=3.0) * mg, (d0n - length.unsqueeze(3)).clamp(-3, 3) * mg,
+                  (tau * moving).unsqueeze(3).expand(B, T, 2, N, 1)]
     if "rel" in groups:
         feats += [d, dist, dist.log1p(), osize.view(B, 1, 1, N, 3).expand(B, T, 2, N, 3)]
     if "shape" in groups:
@@ -406,10 +481,11 @@ class StreamModel(nn.Module):
     """
 
     def __init__(self, feat_dim: int, hidden: int = 128, sides: str = "pool", dropout: float = 0.2, layers: int = 1,
-                 aux_side: bool = False):
+                 aux_side: bool = False, class_dim: int = 0):
         super().__init__()
         self.sides = sides
-        in_dim = feat_dim * (2 if sides == "concat" else 1)
+        self.cls = nn.Embedding(22, class_dim) if class_dim > 0 else None
+        in_dim = feat_dim * (2 if sides == "concat" else 1) + class_dim
         self.enc = nn.Sequential(nn.Linear(in_dim, hidden), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hidden, hidden), nn.ReLU())
         self.gru = nn.GRU(hidden, hidden, num_layers=layers, batch_first=True)
         self.mix = nn.Sequential(nn.Linear(3 * hidden, hidden), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hidden, hidden))
@@ -417,12 +493,14 @@ class StreamModel(nn.Module):
         self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(hidden, 1))
         self.side_head = nn.Linear(hidden, 1) if aux_side else None
 
-    def forward(self, x: torch.Tensor, omask: torch.Tensor):
+    def forward(self, x: torch.Tensor, omask: torch.Tensor, ocls: torch.Tensor | None = None):
         """x [B, T, 2, N, F] -> logits [B, T, N] (padded candidates at -inf), side logits [B, T, 2] or None."""
         B, T, S, N, Fd = x.shape
         if self.sides == "concat":
             x = x.permute(0, 1, 3, 2, 4).reshape(B, T, 1, N, 2 * Fd)
             S = 1
+        if self.cls is not None:   # what each candidate is, so that hand shape can be matched to it
+            x = torch.cat([x, self.cls(ocls).view(B, 1, 1, N, -1).expand(B, T, S, N, -1)], -1)
         h = self.enc(x)                                              # [B, T, S, N, H]
         H = h.shape[-1]
         h = h.permute(0, 2, 3, 1, 4).reshape(B * S * N, T, H)
@@ -448,17 +526,17 @@ class StreamModel(nn.Module):
 DEFAULTS = dict(groups=("dyn", "rel", "shape"), sides="pool", hidden=128, layers=1, dropout=0.2, epochs=40, batch=64,
                 lr=2e-3, wd=1e-2, mirror=True, noise=0.006, jitter=0.0, early_weight=0.0, aux_side=0.0,
                 fake_distractors=0.0, drop_distractors=0.0, bias_weight=0.0, sample_weight=False, label_smooth=0.0,
-                frame_drop=0.0)
+                frame_drop=0.0, class_dim=0)
 
 
 def to_device(ds: ReachSet, device: str) -> dict:
     t = lambda a: torch.from_numpy(a).to(device)
-    return dict(pts=t(ds.pts), val=t(ds.val), obj=t(ds.obj), osize=t(ds.osize), omask=t(ds.omask), y=t(ds.y).long(),
+    return dict(pts=t(ds.pts), val=t(ds.val), obj=t(ds.obj), osize=t(ds.osize), omask=t(ds.omask), ocls=t(ds.ocls), y=t(ds.y).long(),
                 length=t(ds.length).long(), cut=t(ds.cut).long(), is_right=t(ds.is_right.astype(np.int64)))
 
 
 def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
-    pts, val, obj, osize, omask, y = b["pts"], b["val"], b["obj"], b["osize"], b["omask"], b["y"]
+    pts, val, obj, osize, omask, y, ocls = b["pts"], b["val"], b["obj"], b["osize"], b["omask"], b["y"], b["ocls"]
     B, D, dev = len(pts), pts.shape[-1], pts.device
     side = b["is_right"]
     if hp["noise"] > 0:
@@ -485,7 +563,7 @@ def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
     if hp["fake_distractors"] > 0 and "target_bank" in b:
         # Fill empty candidate slots with synthetic distractors drawn from where targets sit, so
         # that "being in the usual target spot" stops identifying the target.
-        bank, bank_size = b["target_bank"], b["size_bank"]
+        bank, bank_size, bank_cls = b["target_bank"], b["size_bank"], b["cls_bank"]
         add = (~omask) & (torch.rand(omask.shape, generator=gen, device=dev) < hp["fake_distractors"])
         pick = torch.randint(len(bank), omask.shape, generator=gen, device=dev)
         new = bank[pick] + torch.randn(omask.shape + (D,), generator=gen, device=dev) * 0.03
@@ -495,6 +573,7 @@ def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
         add = add & far
         obj = torch.where(add.unsqueeze(-1), new, obj)
         osize = torch.where(add.unsqueeze(-1), bank_size[pick], osize)
+        ocls = torch.where(add, bank_cls[pick], ocls)
         omask = omask | add
     if hp["drop_distractors"] > 0:
         drop = (torch.rand(omask.shape, generator=gen, device=dev) < hp["drop_distractors"]) & omask
@@ -505,7 +584,7 @@ def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
     if hp["frame_drop"] > 0:   # hide random frames of the pose stream so the model copes with gaps
         hide = torch.rand(val.shape[:2], generator=gen, device=dev) < hp["frame_drop"]
         val = val & ~hide.view(B, -1, 1, 1)
-    return dict(pts=pts, val=val, obj=obj, osize=osize, omask=omask, y=y, length=b["length"], is_right=side)
+    return dict(pts=pts, val=val, obj=obj, osize=osize, omask=omask, ocls=ocls, y=y, length=b["length"], is_right=side)
 
 
 def frame_mask(length: torch.Tensor, T: int) -> torch.Tensor:
@@ -523,12 +602,14 @@ def train_model(train: ReachSet, hp: dict, seed: int = 0, device: str = "cuda", 
     y_all = data["y"]
     data["target_bank"] = data["obj"][torch.arange(train.M, device=device), y_all]
     data["size_bank"] = data["osize"][torch.arange(train.M, device=device), y_all]
+    data["cls_bank"] = data["ocls"][torch.arange(train.M, device=device), y_all]
     bias_t = torch.from_numpy(bias).float().to(device) if bias is not None else None
     w_t = torch.from_numpy(weights).float().to(device) if weights is not None else None
     teach_t = torch.from_numpy(teacher).float().to(device) if teacher is not None else None
     with torch.no_grad():
         probe = featurize(data["pts"][:2], data["val"][:2], data["obj"][:2], data["osize"][:2], data["omask"][:2], tuple(hp["groups"]))
-    model = StreamModel(probe.shape[-1], hp["hidden"], hp["sides"], hp["dropout"], hp["layers"], hp["aux_side"] > 0).to(device)
+    model = StreamModel(probe.shape[-1], hp["hidden"], hp["sides"], hp["dropout"], hp["layers"], hp["aux_side"] > 0,
+                        hp["class_dim"]).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=hp["lr"], weight_decay=hp["wd"])
     steps = hp["epochs"] * ((train.M + hp["batch"] - 1) // hp["batch"])
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=hp["lr"], total_steps=steps, pct_start=0.15)
@@ -538,11 +619,11 @@ def train_model(train: ReachSet, hp: dict, seed: int = 0, device: str = "cuda", 
         model.train()
         for i in range(0, train.M, hp["batch"]):
             idx = perm[i:i + hp["batch"]]
-            b = {k: (v[idx] if k not in ("target_bank", "size_bank") else v) for k, v in data.items()}
+            b = {k: (v[idx] if not k.endswith("_bank") else v) for k, v in data.items()}
             fake_ok = bias_t is None and teach_t is None
             b = augment(b, hp if fake_ok else {**hp, "fake_distractors": 0.0, "drop_distractors": 0.0}, gen)
             x = featurize(b["pts"], b["val"], b["obj"], b["osize"], b["omask"], tuple(hp["groups"]))
-            logits, side = model(x, b["omask"])
+            logits, side = model(x, b["omask"], b["ocls"])
             fm = frame_mask(b["length"], T).float()
             if bias_t is not None and hp["bias_weight"] > 0:
                 logits = logits + hp["bias_weight"] * bias_t[idx].unsqueeze(1).masked_fill(~b["omask"].unsqueeze(1), 0)
@@ -581,13 +662,13 @@ def predict(model: StreamModel, ds: ReachSet, device: str = "cuda", tta: bool = 
     for i in range(0, ds.M, 256):
         sl = slice(i, i + 256)
         x = featurize(data["pts"][sl], data["val"][sl], data["obj"][sl], data["osize"][sl], data["omask"][sl], tuple(model.hp["groups"]))
-        p = F.softmax(model(x, data["omask"][sl])[0], -1)
+        p = F.softmax(model(x, data["omask"][sl], data["ocls"][sl])[0], -1)
         if tta:   # average with the left-right mirrored input
             D = data["pts"].shape[-1]
             sign = torch.ones(D, device=device); sign[0] = -1
             xm = featurize((data["pts"][sl] * sign).flip(2), data["val"][sl].flip(2), data["obj"][sl] * sign, data["osize"][sl],
                            data["omask"][sl], tuple(model.hp["groups"]))
-            p = 0.5 * (p + F.softmax(model(xm, data["omask"][sl])[0], -1))
+            p = 0.5 * (p + F.softmax(model(xm, data["omask"][sl], data["ocls"][sl])[0], -1))
         out.append(p.cpu().numpy())
     return np.concatenate(out)
 
