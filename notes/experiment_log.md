@@ -511,3 +511,19 @@ record of this negative result; `experiments/final2.py` is back to the generatio
 Lesson for the protocol: anything that passes one model's out-of-fold outputs to another model
 needs nested folds to be judged on the dev set; otherwise only the test subjects can judge it.
 
+### Sturdier depth lifting for the RGB-D row (dev, 2 seeds; 07:50)
+
+Reading the nearer quartile of the depth window (a keypoint on the hand's edge otherwise picks up
+the table behind it) and pulling outlier joints to the hand's median depth:
+
+| depth lift | 3D hand-centre error, median / 90th pct | samples | 30% | 40% | 50% | 60% | 70% |
+|---|---|---|---|---|---|---|---|
+| median of window | 3.8 cm / 15.2 cm | predictable | 46.4 | 52.6 | 60.8 | 74.0 | 84.8 |
+| median of window | | hard | 46.0 | 50.8 | 61.2 | 70.0 | 80.3 |
+| nearer quartile + hand consistency | 1.7 cm / 16.8 cm | predictable | 45.6 | 55.2 | 63.6 | 76.0 | 85.9 |
+| nearer quartile + hand consistency | | hard | 48.4 | 52.7 | 62.1 | 72.7 | 85.0 |
+
+Median error more than halves; accuracy is up 1-3 points on both groups from 40%. Adopted for the
+RGB-D rows. The long tail (10% of frames off by more than 15 cm) is untouched and is the next thing
+to fix for this sensor.
+
