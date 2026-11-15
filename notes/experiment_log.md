@@ -594,3 +594,20 @@ predictable and hard at 30 / 40 / 50 / 60%): two cameras 46.2 / 50.9 / 63.9 / 80
 44.4 / 49.8 / 62.5 / 79.6 with; one camera 43.4 / 49.4 / 58.4 / 68.3 without, 44.4 / 48.6 / 57.2 /
 66.8 with. No gain; the two-sided model evidently copes with the flips already. Not adopted.
 
+### Learning curve over all four dev folds (08:25)
+
+Mean of predictable and hard, held-out subjects, against the number of training subjects:
+
+| input | training subjects | 20% | 30% | 40% | 50% | 60% | 70% |
+|---|---|---|---|---|---|---|---|
+| one RGB camera, 2D | 2 | 37.0 | 38.5 | 42.0 | 48.7 | 59.3 | 71.7 |
+| one RGB camera, 2D | 4 | 37.6 | 39.8 | 44.7 | 53.4 | 63.9 | 77.0 |
+| one RGB camera, 2D | 6 | 40.2 | 43.6 | 49.3 | 58.6 | 69.1 | 80.1 |
+| two RGB cameras, 3D | 2 | 32.5 | 37.8 | 47.2 | 60.6 | 76.3 | 87.2 |
+| two RGB cameras, 3D | 4 | 39.2 | 43.7 | 51.5 | 62.6 | 78.2 | 89.3 |
+| two RGB cameras, 3D | 6 | 41.0 | 46.2 | 50.9 | 63.6 | 80.0 | 90.8 |
+
+The one-camera model gains about 5 points per two extra subjects at 40-60% and has not levelled
+off; it would keep improving with more people. The two-camera model depends much less on the
+amount of data mid-reach (3D geometry generalises across people) but still gains early.
+
