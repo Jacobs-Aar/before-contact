@@ -656,3 +656,48 @@ Generation 4 plus the augmentation stack in the two one-camera inputs. Unseen su
 A gain of 1-4 points for the one-camera combination, as the dev folds predicted; the two-camera
 row is unchanged within noise.
 
+### More members in the one-camera combination (dev, 2 seeds; 09:05-09:20) -- no gain
+
+All with the generation-5 augmentation. Mean of predictable and hard:
+
+| combination | 20% | 30% | 40% | 50% | 60% | 70% |
+|---|---|---|---|---|---|---|
+| 2D (layout loss) | 43.0 | 47.3 | 54.2 | 63.1 | 72.8 | 81.6 |
+| 2D (resampled distractors) | 40.2 | 44.5 | 50.1 | 59.6 | 71.7 | 83.0 |
+| 2D (weights) | 44.6 | 49.2 | 54.7 | 62.5 | 73.5 | 82.7 |
+| 2D + lift (generation 5) | 44.2 | 49.3 | 55.5 | 66.4 | 78.5 | 86.6 |
+| 2D layout loss + 2D resampled + lift | 43.8 | 49.8 | 55.8 | 65.4 | 78.9 | 86.9 |
+| 2D layout loss + resampled + weights + lift | 44.8 | 50.6 | 56.0 | 65.5 | 78.1 | 85.8 |
+| 2D loss + 2D resampled + lift loss + lift resampled | 44.7 | 50.1 | 55.8 | 66.7 | 78.3 | 86.4 |
+
+Adding models that differ only in how the bias was removed changes nothing (within half a point):
+they make the same mistakes. Generation 5 stands.
+
+## Where things stand (09:25)
+
+Current result: generation 5 (`notes/results/g5/`, README table). Tests: 12 passing. Branch
+`dev/pose-and-debias` pushed; `main` untouched.
+
+What moved the numbers, in order of size
+1. Estimated whole-body pose + a causal model with a loss at every frame (v1 -> streaming).
+2. Removing the layout shortcut in training (+10 on hard samples).
+3. A second camera, triangulated (+12-17 at 20-40% over one camera).
+4. Combining inputs (+3-8).
+5. Sturdier depth lifting (RGB-D row), stacked augmentation with longer training (one-camera rows): +1-4 each.
+
+What did not help: object class, candidate-centred features, smoothing, test-time mirroring, bigger
+or longer-trained models on their own, distractor resampling as extra data, the lifter trained on
+triangulation targets, imitation of the two-camera model, a slot tracker, more combination members.
+
+Open questions for the team
+- Which progress axis to headline (first recorded frame, or motion onset).
+- Which bias remedy to headline (layout model in the loss, or resampled distractors).
+- Which sensor set-up is the main result.
+
+Ideas not yet tried
+- Virtual camera views: project the triangulated 3D tracks into new viewpoints to enlarge the
+  one-camera training set (needs a way to keep the layout bias out of the synthetic views).
+- Nested folds so that model-to-model transfer can be judged on the dev set.
+- Fixing the long tail of the depth lift (10% of frames off by more than 15 cm).
+- A detector for the objects instead of dataset positions (the last ablation on the list).
+
