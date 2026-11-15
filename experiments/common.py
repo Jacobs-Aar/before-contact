@@ -27,6 +27,8 @@ BUILDERS = {
     "gt2d_j2": lambda: stream.build_2d(stream.load_all(cfg, need_wb=False), "gt", jitter_px=2.0),
     "gt2d_j4": lambda: stream.build_2d(stream.load_all(cfg, need_wb=False), "gt", jitter_px=4.0),
     "gt2d_j4_s3": lambda: stream.build_2d(stream.load_all(cfg, need_wb=False), "gt", jitter_px=4.0, smooth=0.3),
+    "wb2d_st": lambda: stream.build_2d(recs(), "wb", stable=True),
+    "tri3d_st": lambda: stream.build_two_view(recs(), cfg, stable=True),
     "tri3d": lambda: stream.build_two_view(recs(), cfg),
     "depth3d": lambda: stream.build_depth(recs(), cfg),
     "depth3d_near": lambda: stream.build_depth(recs(), cfg, near=True),

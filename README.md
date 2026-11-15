@@ -21,14 +21,15 @@ Two pipelines live side by side. The **baseline** (`data.py`, `models.py`, `engi
   and where it does not ("hard").
 
 Unseen subjects, hard samples, top-1 accuracy (%), three seeds. Reach completion is measured from
-the first recorded frame. Full tables, both test sets and both axes: [`notes/results/g2/summary.md`](notes/results/g2/summary.md).
+the first recorded frame. Full tables, both test sets and both axes: [`notes/results/g4/summary.md`](notes/results/g4/summary.md).
 
 | sensors | input | 20% | 30% | 40% | 50% | 60% | 70% | 90% |
 |---|---|---|---|---|---|---|---|---|
 | baseline v1 | detected arm + dataset hand annotation, 8 frames | 22 | 27 | 32 | 51 | 59 | 75 | 83 |
 | one RGB camera | estimated 2D keypoints | 40 | 47 | 55 | 68 | 73 | 82 | 91 |
 | one RGB camera | 2D + learned 3D lift of the hand | 42 | 49 | 58 | 69 | 78 | 83 | 91 |
-| one RGB-D camera | depth lift + 2D + learned lift | 43 | 50 | 62 | 72 | 81 | 86 | 95 |
+| one RGB-D camera | keypoints lifted with the depth image | 43 | 50 | 63 | 72 | 79 | 90 | 97 |
+| one RGB-D camera | depth lift + 2D + learned lift | 42 | 49 | 62 | 74 | 81 | 90 | 95 |
 | two RGB cameras | triangulated 3D keypoints | 54 | 66 | 68 | 79 | 88 | 95 | 99 |
 | two RGB cameras | triangulated 3D + both cameras' 2D | 51 | 62 | 73 | 81 | 92 | 95 | 100 |
 | ceiling | dataset hand annotation, 3D | 50 | 53 | 66 | 80 | 91 | 97 | 100 |
@@ -37,7 +38,7 @@ Chance is 26%. The two-camera rows rest on 100 hard recordings (about +-5 points
 samples the same models score within a few points of these numbers, because the layout shortcut
 has been removed (one RGB camera: 44 / 50 / 56 / 67 / 74 / 82 / 91).
 
-![Accuracy on hard samples, unseen subjects](notes/results/g2/accuracy_hard_test_recording.png)
+![Accuracy on hard samples, unseen subjects](notes/results/g4/accuracy_hard_test_recording.png)
 
 What the experiments showed (details and every table in [`notes/experiment_log.md`](notes/experiment_log.md)):
 
@@ -52,7 +53,8 @@ What the experiments showed (details and every table in [`notes/experiment_log.m
    image plane, tracking precision is not the limit.
 4. **The amount of training data is a limit**: every two extra training subjects add about 5 points mid-reach.
 5. **Frames matter in the streaming model.** Trained for mixed frame rates it loses about 2 points
-   at 15 frames/s and 5-9 at 7.5 frames/s mid-reach.
+   at 15 frames/s and 5-9 at 7.5 frames/s mid-reach. Table for unseen subjects:
+   [`notes/results/g4/frame_rate.md`](notes/results/g4/frame_rate.md).
 6. **The recording starts before the reach does** in a quarter of the recordings (the arm starts
    to move 20-35% of the way to contact). Measured from motion onset the curves are 1-4 points higher.
 7. Tried and rejected: object-class embeddings (memorises), candidate-centred trajectory features
@@ -72,7 +74,7 @@ envs/pose/bin/python scripts/extract_wholebody.py
 python scripts/download_dexycb.py --serials 932122061900 932122062010 --depth --skip-common
 
 # all rows of the table above: trains every configuration with 3 seeds, about 10 minutes
-PYTHONPATH=experiments python experiments/final2.py g2
+PYTHONPATH=experiments python experiments/final2.py g4
 ```
 
 A model trains in about 10 seconds, so ideas are compared with subject-wise cross-validation
@@ -217,7 +219,7 @@ Both were found while testing the pipeline and are handled in the code.
 
 0. **Where 0% of the reach is.** The first recorded frame (current) or the frame the hand starts to
    move. A quarter of the recordings begin with the subject standing still for 20-35% of the timeline.
-   Both are reported in `notes/results/g2/`.
+   Both are reported in `notes/results/g4/`.
 0. **Which bias remedy to headline.** The frozen layout model in the loss did best on the development
    folds; resampling the distractors needs no layout model and is the cleanest on unseen subjects.
 0. **Which sensor set-up is the main result.** One RGB camera, one RGB-D camera, or two RGB cameras

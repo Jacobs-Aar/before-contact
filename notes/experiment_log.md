@@ -527,3 +527,48 @@ Median error more than halves; accuracy is up 1-3 points on both groups from 40%
 RGB-D rows. The long tail (10% of frames off by more than 15 cm) is untouched and is the next thing
 to fix for this sensor.
 
+### Time augmentation (dev, 2 seeds; 08:05) -- small, not adopted
+
+Replaying reaches 0.78-1.28x faster/slower and starting them up to 6 frames late, mean of
+predictable and hard:
+
+| input | training | 20% | 30% | 40% | 50% | 60% |
+|---|---|---|---|---|---|---|
+| one RGB, 2D | reference | 40.2 | 43.6 | 49.3 | 58.5 | 69.0 |
+| one RGB, 2D | time warp + late start, 60 epochs | 41.6 | 45.7 | 51.1 | 61.0 | 70.7 |
+| two cameras, 3D | reference | 41.3 | 46.4 | 50.9 | 63.6 | 80.0 |
+| two cameras, 3D | time warp + late start, 60 epochs | 42.2 | 45.9 | 52.2 | 65.1 | 80.7 |
+
+About +1 to +2, the size of the seed noise. Not adopted: a change has to clear the noise on the
+dev folds before it goes into the final configuration. The code stays (`time_warp`, `start_crop`).
+
+Generation 4 = generation 2 with the sturdier depth lifting in the RGB-D rows; everything else identical.
+
+## Generation 4 on the test sets (08:07; `notes/results/g4/`) -- current result
+
+Identical to generation 2 except the RGB-D rows (sturdier depth lifting). Unseen subjects, hard, official axis:
+
+| sensors | input | 20% | 30% | 40% | 50% | 60% | 70% | 90% |
+|---|---|---|---|---|---|---|---|---|
+| one RGB-D camera | depth lift (generation 2) | 43.6 | 52.2 | 59.8 | 66.0 | 77.1 | 88.6 | 93.8 |
+| one RGB-D camera | depth lift (generation 4) | 43.0 | 49.5 | 62.6 | 72.1 | 79.3 | 90.2 | 96.6 |
+| one RGB-D camera | depth + 2D + learned lift (generation 4) | 42.2 | 49.1 | 62.1 | 73.8 | 80.5 | 90.2 | 94.9 |
+
+### Frame budget on the test subjects (`notes/results/g4/frame_rate.md`), hard samples
+
+| input | frames per second | 20% | 30% | 40% | 50% | 60% | 70% | 90% |
+|---|---|---|---|---|---|---|---|---|
+| one RGB camera, 2D (mixed-rate training) | 30 | 44.1 | 48.0 | 57.0 | 68.2 | 74.5 | 80.2 | 91.4 |
+| | 15 | 39.1 | 47.2 | 52.6 | 62.3 | 70.2 | 78.8 | 88.2 |
+| | 7.5 | 29.1 | 35.2 | 44.4 | 55.5 | 59.3 | 70.4 | 82.9 |
+| | 3.75 | 29.5 | 31.9 | 33.2 | 36.8 | 42.7 | 52.8 | 68.8 |
+| | 1.9 | 29.7 | 29.2 | 29.4 | 31.0 | 36.8 | 40.5 | 49.4 |
+| two RGB cameras, triangulated (mixed-rate training) | 30 | 52.0 | 58.5 | 67.7 | 74.3 | 83.7 | 94.0 | 98.7 |
+| | 15 | 48.2 | 52.7 | 62.7 | 70.0 | 80.3 | 87.3 | 98.3 |
+| | 7.5 | 37.5 | 44.6 | 57.8 | 64.6 | 73.7 | 86.3 | 97.7 |
+| | 3.75 | 34.2 | 32.2 | 38.3 | 46.5 | 56.9 | 70.3 | 84.7 |
+
+Halving the frame rate costs 4-6 points mid-reach; a quarter of the rate costs 10-15; below
+4 frames/s the model is near chance until late. A model trained only at 30 fps falls apart at
+lower rates (one camera at 15 fps: 43.8 at 40% against 52.6).
+

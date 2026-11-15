@@ -118,6 +118,47 @@ def clean_identity(pts: np.ndarray, val: np.ndarray, merge_px: float = 25.0) -> 
     return val
 
 
+def stabilise_slots(pts: np.ndarray, val: np.ndarray, reach: float) -> tuple[np.ndarray, np.ndarray]:
+    """Keep each hand in the same slot over time (causal).
+
+    The estimator's left/right labels, and the left/right pairing between two cameras, can flip
+    from one frame to the next; to a model that follows each slot through time that looks like a
+    hand teleporting. Per frame, the two slots are swapped when that makes the hands continue from
+    where each slot's hand was last seen. `reach` is the cost charged for a hand appearing in a slot
+    with no history (in the units of pts), which is also the largest jump treated as a continuation.
+    """
+    pts, val = pts.copy(), val.copy()
+    last = [None, None]
+
+    def centre(t, s):
+        v = val[t, s, HAND0:]
+        if v.sum() >= 8:
+            return pts[t, s, HAND0:][v].mean(0)
+        return pts[t, s, WRI] if val[t, s, WRI] else None
+
+    for t in range(len(pts)):
+        cur = [centre(t, 0), centre(t, 1)]
+        if all(c is None for c in cur) or all(l is None for l in last):
+            pass
+        else:
+            cost = []
+            for swap in (False, True):
+                total = 0.0
+                for s in (0, 1):
+                    if cur[s] is None:
+                        continue
+                    prev = last[1 - s] if swap else last[s]
+                    total += min(float(np.linalg.norm(cur[s] - prev)), 2 * reach) if prev is not None else reach
+                cost.append(total)
+            if cost[1] < cost[0] - 1e-6:
+                pts[t], val[t] = pts[t, ::-1].copy(), val[t, ::-1].copy()
+                cur = cur[::-1]
+        for s in (0, 1):
+            if cur[s] is not None:
+                last[s] = cur[s]
+    return pts, val
+
+
 def smooth_causal(pts: np.ndarray, val: np.ndarray, alpha: float) -> np.ndarray:
     """Exponential smoothing over time using past frames only: s_t = alpha * x_t + (1 - alpha) * s_{t-1}.
 
@@ -286,7 +327,8 @@ def _box_size(rec: dict) -> np.ndarray:
     return np.concatenate([wh, np.zeros((len(wh), 1), np.float32)], 1)
 
 
-def build_2d(recs: list[dict], source: str = "wb", clean: bool = True, smooth: float = 0.0, jitter_px: float = 0.0) -> ReachSet:
+def build_2d(recs: list[dict], source: str = "wb", clean: bool = True, smooth: float = 0.0, jitter_px: float = 0.0,
+             stable: bool = False) -> ReachSet:
     """Single-camera, image-plane inputs. source: wb (estimator) | gt (dataset hand annotation).
 
     smooth: causal exponential smoothing factor (0 = off). jitter_px: independent per-frame noise
@@ -299,6 +341,8 @@ def build_2d(recs: list[dict], source: str = "wb", clean: bool = True, smooth: f
             p, v = wb_points(r)
             if clean:
                 v = clean_identity(p, v)
+            if stable:
+                p, v = stabilise_slots(p, v, reach=40.0)
         else:
             p, v = gt_points(r, 2)
         if jitter_px > 0:
@@ -323,7 +367,7 @@ def build_gt3d(recs: list[dict]) -> ReachSet:
     return ds
 
 
-def build_two_view(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
+def build_two_view(recs: list[dict], cfg: dict, clean: bool = True, stable: bool = False) -> ReachSet:
     """One sample per recording: the two cameras' estimates triangulated into world-frame 3D."""
     from collections import defaultdict
     groups = defaultdict(dict)
@@ -343,6 +387,8 @@ def build_two_view(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
         if clean:
             va, vb = clean_identity(pa, va), clean_identity(pb, vb)
         p3, v3 = triangulate_pair(pa, va, pb, vb, E[a["serial"]], E[b["serial"]], a["intrinsics"], b["intrinsics"])
+        if stable:
+            p3, v3 = stabilise_slots(p3, v3, reach=0.10)
         P.append(p3); V.append(v3)
         O.append(to_world(E[a["serial"]], a["obj_center_3d"][a["start"]]).astype(np.float32)); S.append(_box_size(a))
         Y.append(a["target"]); M.append({**_meta(a), "serial": "both"}); C.append(np.asarray(a["ycb_ids"]))
@@ -397,13 +443,15 @@ def lift_with_depth(root: str, rec: dict, pts: np.ndarray, val: np.ndarray, win:
     return out, ok
 
 
-def build_depth(recs: list[dict], cfg: dict, clean: bool = True, near: bool = False) -> ReachSet:
+def build_depth(recs: list[dict], cfg: dict, clean: bool = True, near: bool = False, stable: bool = False) -> ReachSet:
     """Single RGB-D camera: estimated keypoints lifted to camera-frame 3D with the depth image."""
     P, V, O, S, Y, M, C = [], [], [], [], [], [], []
     for r in recs:
         p, v = wb_points(r)
         if clean:
             v = clean_identity(p, v)
+        if stable:
+            p, v = stabilise_slots(p, v, reach=40.0)
         p3, v3 = lift_with_depth(cfg["data"]["root"], r, p, v, near=near)
         P.append(p3); V.append(v3); O.append(r["obj_center_3d"][r["start"]]); S.append(_box_size(r))
         Y.append(r["target"]); M.append(_meta(r)); C.append(np.asarray(r["ycb_ids"]))

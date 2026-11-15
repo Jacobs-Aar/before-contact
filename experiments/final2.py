@@ -94,7 +94,7 @@ def main(gen: str) -> None:
     side = dict(groups=G, aux_side=0.5)
     plain = dict(groups=G)
     singles = {  # key: (dataset, hyper-parameters, debiasing)
-        "rgb2d": ("wb2d", side, "loss"), "lift3d": ("ref3d", side, "loss"), "depth3d": ("depth3d", side, "loss"), "tri3d": ("tri3d", side, "loss"),
+        "rgb2d": ("wb2d", side, "loss"), "lift3d": ("ref3d", side, "loss"), "depth3d": ("depth3d_near", side, "loss"), "tri3d": ("tri3d", side, "loss"),
         "gt2d": ("gt2d", plain, "loss"), "gt3d": ("gt3d", plain, "loss"),
         "rgb2d_none": ("wb2d", side, "none"), "rgb2d_weights": ("wb2d", side, "weights"), "rgb2d_resample": ("wb2d", side, "resample"),
     }
