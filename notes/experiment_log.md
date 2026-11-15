@@ -241,3 +241,59 @@ of alternatives. `resample` moves a sample's distractors to positions drawn from
 sit, every epoch; the reach and its label are untouched. This both multiplies the negatives and
 makes position uninformative by construction, with no layout model involved.
 
+### Distractor resampling and time settings (one RGB camera, hard samples, dev, 2 seeds; 05:40-06:00)
+
+| training | predictable 10% | hard 10% | hard 20% | 30% | 40% | 50% | 60% | 70% | 90% |
+|---|---|---|---|---|---|---|---|---|---|
+| reference: layout model in the loss + side loss | 38.4 | 34.6 | 39.1 | 43.1 | 48.8 | 58.5 | 69.2 | 79.2 | 91.4 |
+| resample half the samples, layout loss on the rest | 37.9 | 32.9 | 38.4 | 41.3 | 47.1 | 57.3 | 68.4 | 80.5 | 93.4 |
+| resample every sample, no layout model at all | 36.1 | 31.7 | 38.1 | 42.0 | 46.5 | 57.0 | 67.8 | 79.6 | 92.9 |
+| resample half + synthetic extra candidates | 37.4 | 31.6 | 38.8 | 44.3 | 48.2 | 58.6 | 68.8 | 80.6 | 93.6 |
+| resample half, 80 epochs | 42.5 | 34.3 | 39.4 | 42.3 | 47.1 | 57.5 | 68.1 | 79.2 | 92.6 |
+| resample half, 80 epochs, hidden 256 | 42.4 | 32.8 | 37.8 | 42.3 | 45.8 | 55.7 | 65.7 | 77.5 | 90.6 |
+
+- Resampling does not add accuracy early (so the "more negatives" hope did not pay off) but gains 1-2 points late.
+- Resampling every sample removes the bias as well as the layout-model loss does, with no layout
+  model anywhere. This is the cleanest answer to the bias: in training, distractors are drawn from
+  the same positions targets occupy, so position cannot identify the target.
+- Longer training and a bigger model bring the bias back a little (predictable 42 vs hard 34 at 10%) and do not help.
+
+### Is tracking precision the limit? (06:00-06:27) -- a correction
+
+The dataset hand on recordings where it is annotated from the first frames (19% of recordings)
+looked like a ceiling far above everything else:
+
+| input | subset | 10% | 20% | 30% | 40% | 50% | 60% |
+|---|---|---|---|---|---|---|---|
+| dataset hand 3D | all, hard | 30.5 | 37.0 | 42.4 | 52.3 | 68.1 | 83.2 |
+| dataset hand 3D | annotated from the start, hard | 56.7 | 71.7 | 78.3 | 85.6 | 92.8 | 96.1 |
+| dataset hand 2D | annotated from the start, hard | 42.9 | 46.5 | 54.4 | 68.1 | 81.9 | 89.4 |
+| estimated pose, one RGB camera | all, hard | 34.6 | 39.1 | 43.1 | 48.8 | 58.5 | 69.2 |
+| estimated pose, one RGB camera | annotated from the start, hard | 39.5 | 47.7 | 53.2 | 62.3 | 75.0 | 84.1 |
+
+First reading (wrong): the estimated keypoints are too jittery. Checks:
+- the estimated pose scores about the same as the dataset's 2D hand on that subset up to 30% (53 vs 54),
+  so the subset is simply easier (the hand starts over the table, inside the capture volume);
+- adding 2 or 4 px of independent jitter to the dataset's 2D hand costs 0-3 points;
+- causal exponential smoothing of the estimated keypoints (0.5, 0.3) makes things worse (-4 to -7 mid-reach).
+So in the image plane, precision is not the limit. What the subset does show is the value of depth:
+metric 3D is worth +24 points at 20-30% there.
+
+### Learned hand refiner (`before_contact/refine.py`)
+
+A causal GRU maps one camera's estimated arm+hand keypoints to the annotated hand (2D and depth,
+back-projected with the intrinsics), trained on training subjects where the annotation exists,
+applied out-of-fold everywhere. Hand-centre error: 2D 4.3 -> 3.7 px median; 3D 3.8 cm median
+(9.7 cm at the 90th percentile); frame-to-frame error unchanged (1.6 px).
+
+| input (one RGB camera) | subset | 10% | 20% | 30% | 40% | 50% | 60% |
+|---|---|---|---|---|---|---|---|
+| estimated 2D | all, hard | 34.6 | 39.1 | 43.1 | 48.8 | 58.5 | 69.2 |
+| learned 3D lift | all, hard | 32.9 | 37.6 | 42.0 | 47.0 | 60.0 | 71.1 |
+| estimated 2D | annotated from the start, hard | 39.5 | 47.7 | 53.2 | 62.3 | 75.0 | 84.1 |
+| learned 3D lift | annotated from the start, hard | 37.8 | 51.1 | 63.9 | 70.0 | 80.0 | 85.0 |
+
+The lift helps by 8-10 points at 30-40% where the hand starts inside the region the annotation
+covers, and not at all elsewhere: it cannot extrapolate depth to hand positions it never saw
+annotated. Next: combine inputs (2D + lift, + depth image, + second camera).
+

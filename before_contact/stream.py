@@ -118,6 +118,25 @@ def clean_identity(pts: np.ndarray, val: np.ndarray, merge_px: float = 25.0) -> 
     return val
 
 
+def smooth_causal(pts: np.ndarray, val: np.ndarray, alpha: float) -> np.ndarray:
+    """Exponential smoothing over time using past frames only: s_t = alpha * x_t + (1 - alpha) * s_{t-1}.
+
+    Runs per keypoint over its valid frames; a keypoint's first valid frame starts the filter.
+    """
+    out = pts.copy()
+    state = np.zeros(pts.shape[1:], pts.dtype)
+    started = np.zeros(val.shape[1:], bool)
+    for t in range(len(pts)):
+        v = val[t]
+        new = v & ~started
+        state[new] = pts[t][new]
+        upd = v & started
+        state[upd] = alpha * pts[t][upd] + (1 - alpha) * state[upd]
+        started |= v
+        out[t][v] = state[v]
+    return out
+
+
 def gt_points(rec: dict, dim: int) -> tuple[np.ndarray, np.ndarray]:
     """The dataset's hand annotation in the same layout: reaching side only, no arm."""
     s, c = rec["start"], rec["contact"]
@@ -267,8 +286,13 @@ def _box_size(rec: dict) -> np.ndarray:
     return np.concatenate([wh, np.zeros((len(wh), 1), np.float32)], 1)
 
 
-def build_2d(recs: list[dict], source: str = "wb", clean: bool = True) -> ReachSet:
-    """Single-camera, image-plane inputs. source: wb (estimator) | gt (dataset hand annotation)."""
+def build_2d(recs: list[dict], source: str = "wb", clean: bool = True, smooth: float = 0.0, jitter_px: float = 0.0) -> ReachSet:
+    """Single-camera, image-plane inputs. source: wb (estimator) | gt (dataset hand annotation).
+
+    smooth: causal exponential smoothing factor (0 = off). jitter_px: independent per-frame noise
+    added to every keypoint, to measure how sensitive a model is to tracking jitter.
+    """
+    rng = np.random.default_rng(0)
     P, V, O, S, Y, M, C = [], [], [], [], [], [], []
     for r in recs:
         if source == "wb":
@@ -277,6 +301,10 @@ def build_2d(recs: list[dict], source: str = "wb", clean: bool = True) -> ReachS
                 v = clean_identity(p, v)
         else:
             p, v = gt_points(r, 2)
+        if jitter_px > 0:
+            p = p + rng.normal(0, jitter_px, p.shape).astype(np.float32)
+        if smooth > 0:
+            p = smooth_causal(p, v, smooth)
         P.append(_norm_px(p)); V.append(v)
         O.append(_norm_px(r["obj_center_2d"][r["start"]])); S.append(_box_size(r))
         Y.append(r["target"]); M.append(_meta(r)); C.append(np.asarray(r["ycb_ids"]))
@@ -587,7 +615,7 @@ class StreamModel(nn.Module):
 DEFAULTS = dict(groups=("dyn", "rel", "shape"), sides="pool", hidden=128, layers=1, dropout=0.2, epochs=40, batch=64,
                 lr=2e-3, wd=1e-2, mirror=True, noise=0.006, jitter=0.0, early_weight=0.0, aux_side=0.0,
                 fake_distractors=0.0, drop_distractors=0.0, bias_weight=0.0, sample_weight=False, label_smooth=0.0,
-                frame_drop=0.0, class_dim=0, resample=0.0)
+                frame_drop=0.0, class_dim=0, resample=0.0, time_warp=0.0, start_crop=0, aux_end=0.0)
 
 
 def to_device(ds: ReachSet, device: str) -> dict:
@@ -666,10 +694,30 @@ def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
         keep = omask & ~drop
         ok = keep.sum(1) >= 2
         omask = torch.where(ok.unsqueeze(1), keep, omask)
+    length = b["length"]
+    if hp["time_warp"] > 0 or hp["start_crop"] > 0:
+        # Replay the reach faster or slower (linear interpolation in time) and/or start it a few
+        # frames late. Reach completion stays defined relative to the new start and contact.
+        T = pts.shape[1]
+        rate = torch.exp((torch.rand(B, generator=gen, device=dev) - 0.5) * 2 * hp["time_warp"])
+        crop = torch.randint(0, hp["start_crop"] + 1, (B,), generator=gen, device=dev) if hp["start_crop"] > 0 else torch.zeros(B, dtype=torch.long, device=dev)
+        crop = torch.minimum(crop, (length - 8).clamp(min=0))
+        new_len = ((length - crop).float() / rate).round().long().clamp(min=6, max=T)
+        rate = (length - crop).float() / new_len.float()
+        src = crop.view(B, 1).float() + torch.arange(T, device=dev).view(1, T) * rate.view(B, 1)
+        src = torch.minimum(src, (length - 1).view(B, 1).float())
+        lo = src.floor().long().clamp(max=T - 1)
+        hi = (lo + 1).clamp(max=T - 1)
+        hi = torch.minimum(hi, (length - 1).view(B, 1))
+        w = (src - lo.float()).view(B, T, 1, 1, 1)
+        g = lambda x, i: torch.gather(x, 1, i.view(B, T, *([1] * (x.dim() - 2))).expand(B, T, *x.shape[2:]))
+        pts = g(pts, lo) * (1 - w) + g(pts, hi) * w
+        val = g(val, lo) & g(val, hi)
+        length = new_len
     if hp["frame_drop"] > 0:   # hide random frames of the pose stream so the model copes with gaps
         hide = torch.rand(val.shape[:2], generator=gen, device=dev) < hp["frame_drop"]
         val = val & ~hide.view(B, -1, 1, 1)
-    return dict(pts=pts, val=val, obj=obj, osize=osize, omask=omask, ocls=ocls, up=up, y=y, length=b["length"], is_right=side, resampled=resampled)
+    return dict(pts=pts, val=val, obj=obj, osize=osize, omask=omask, ocls=ocls, up=up, y=y, length=length, is_right=side, resampled=resampled)
 
 
 def frame_mask(length: torch.Tensor, T: int) -> torch.Tensor:
