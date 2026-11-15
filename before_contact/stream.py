@@ -615,7 +615,7 @@ class StreamModel(nn.Module):
 DEFAULTS = dict(groups=("dyn", "rel", "shape"), sides="pool", hidden=128, layers=1, dropout=0.2, epochs=40, batch=64,
                 lr=2e-3, wd=1e-2, mirror=True, noise=0.006, jitter=0.0, early_weight=0.0, aux_side=0.0,
                 fake_distractors=0.0, drop_distractors=0.0, bias_weight=0.0, sample_weight=False, label_smooth=0.0,
-                frame_drop=0.0, class_dim=0, resample=0.0, time_warp=0.0, start_crop=0, aux_end=0.0, strides=())
+                frame_drop=0.0, class_dim=0, resample=0.0, time_warp=0.0, start_crop=0, aux_end=0.0, strides=(), teacher_weight=0.5)
 
 
 def to_device(ds: ReachSet, device: str) -> dict:
@@ -759,10 +759,13 @@ def train_model(train: ReachSet, hp: dict, seed: int = 0, device: str = "cuda", 
             idx = perm[i:i + hp["batch"]]
             b = {k: (v[idx] if not k.endswith("_bank") else v) for k, v in data.items()}
             fake_ok = teach_t is None and (bias_t is None or hp["resample"] > 0)
+            if teach_t is not None:
+                hp = {**hp, "mirror": False, "time_warp": 0.0, "start_crop": 0}   # keep frames and candidates aligned with the teacher
             b = augment(b, hp if fake_ok else {**hp, "fake_distractors": 0.0, "drop_distractors": 0.0, "resample": 0.0}, gen)
             x = featurize(b["pts"], b["val"], b["obj"], b["osize"], b["omask"], tuple(hp["groups"]), b["up"])
             logits, side = model(x, b["omask"], b["ocls"])
             fm = frame_mask(b["length"], T).float()
+            raw_logits = logits
             if bias_t is not None and hp["bias_weight"] > 0:
                 keep = (~b["resampled"]).float().view(-1, 1, 1)   # the layout model only speaks for real layouts
                 real = b["omask"] & data["omask"][idx]
@@ -770,9 +773,10 @@ def train_model(train: ReachSet, hp: dict, seed: int = 0, device: str = "cuda", 
             tgt = b["y"].unsqueeze(1).expand(-1, T)
             loss_t = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), tgt.reshape(-1), reduction="none",
                                      label_smoothing=hp["label_smooth"]).view(-1, T)
-            if teach_t is not None:
-                logp = F.log_softmax(logits, -1).masked_fill(~b["omask"].unsqueeze(1), 0)
-                loss_t = 0.5 * loss_t - 0.5 * (teach_t[idx] * logp).sum(-1)
+            if teach_t is not None:   # imitate a better-informed teacher; the layout term only enters the label loss
+                logp = F.log_softmax(raw_logits, -1).masked_fill(~b["omask"].unsqueeze(1), 0)
+                tw = hp["teacher_weight"]
+                loss_t = (1 - tw) * loss_t - tw * (teach_t[idx] * logp).sum(-1)
             wt = fm
             if hp["early_weight"] > 0:   # emphasise the early part of the reach
                 rel = torch.arange(T, device=device).unsqueeze(0) / b["length"].unsqueeze(1).clamp(min=1)

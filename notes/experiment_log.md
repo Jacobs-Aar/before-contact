@@ -446,3 +446,47 @@ extra candidates changes nothing. Decision: keep the layout-model loss as the de
 folds say; report resampling next to it. (On the test subjects resampling was the better of the
 two early in the reach for the one-camera 2D model; that observation is not used to choose.)
 
+### Single-camera lifter with two-camera targets (07:25) -- no gain
+
+The lifter was retrained with the two-camera triangulation as extra 3D targets on every frame both
+cameras see the hand (both hands, including the frames the dataset does not annotate). Out-of-fold
+3D error is unchanged (3.9 cm median) and so is the downstream accuracy (hard: 37.6 / 41.8 / 47.9 /
+59.8 / 71.1 at 20-60%, against 37.6 / 42.0 / 47.0 / 60.0 / 71.1). One camera's keypoints do not
+carry enough to recover depth to the accuracy two cameras give. Kept the first lifter.
+
+### One-camera student imitating the two-camera model (07:30-07:45)
+
+Teacher = triangulated 3D + both cameras' 2D, out-of-fold on the training subjects, per frame.
+The student sees one camera; its loss mixes the label loss (with the layout term) and imitation of
+the teacher's distribution. Mirroring is off for the student to keep candidates aligned.
+
+| one RGB camera, 2D (dev, 2 seeds) | samples | 10% | 20% | 30% | 40% | 50% | 60% |
+|---|---|---|---|---|---|---|---|
+| reference | predictable | 38.4 | 41.2 | 44.1 | 49.8 | 58.5 | 68.9 |
+| reference | hard | 34.6 | 39.1 | 43.1 | 48.8 | 58.5 | 69.2 |
+| control: no mirroring, no teacher | predictable | 35.6 | 40.9 | 42.3 | 48.2 | 57.2 | 66.0 |
+| control: no mirroring, no teacher | hard | 40.3 | 44.4 | 45.8 | 49.4 | 56.0 | 66.4 |
+| control: labels softened to uniform early, no teacher | predictable | 36.5 | 44.1 | 46.1 | 51.6 | 61.2 | 68.8 |
+| control: labels softened to uniform early, no teacher | hard | 40.7 | 42.8 | 43.4 | 47.9 | 55.6 | 67.0 |
+| student, imitation weight 0.5 | predictable | 36.5 | 45.1 | 47.0 | 52.7 | 64.4 | 74.1 |
+| student, imitation weight 0.5 | hard | 42.2 | 46.6 | 49.5 | 51.9 | 60.0 | 69.9 |
+| student, imitation weight 0.8 | predictable | 39.9 | 47.5 | 51.6 | 56.9 | 68.0 | 76.5 |
+| student, imitation weight 0.8 | hard | 40.8 | 45.1 | 49.5 | 53.5 | 59.0 | 70.8 |
+
+Reading this needs care. Without mirroring, hard samples go up 5 points early while predictable
+ones go down: the model over-corrects and bets against the usual layout. That is a shift between
+the groups, not information, so hard-sample accuracy alone can be flattered. Judged on the mean
+of the two groups: reference 40.2 / 43.6 / 49.3 / 58.5 at 20-50%, no-mirror control 42.7 / 44.1 /
+48.8 / 56.6, softened labels 43.5 / 44.8 / 49.8 / 58.4, student (0.8) 46.3 / 50.6 / 55.2 / 63.5.
+So the teacher's knowledge is worth 4-6 points for the one-camera model, beyond softening.
+
+Caveat on the dev number: the teacher's out-of-fold predictions for a training subject come from
+models that saw the student's held-out subjects. The test subjects are untouched by any of it, so
+the test evaluation (generation 3) is the clean check.
+
+For the two-camera model itself imitation gives +2-4 on the mean but widens the predictable/hard
+gap (it inherits the combination's residual bias); not adopted there.
+
+Rule adopted from here on: a change counts as an improvement only if predictable and hard both
+hold or rise, or their mean rises; hard alone is not enough.
+
