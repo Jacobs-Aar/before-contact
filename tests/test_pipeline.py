@@ -177,3 +177,34 @@ def test_stream_features_and_model_are_causal():
                 a, b = model(x, omask)[0], model(x2, omask)[0]
             assert torch.allclose(a[:, :cut + 1], b[:, :cut + 1], atol=1e-5)
             assert torch.isinf(a[1, :, 3]).all()
+
+
+def test_triangulation_recovers_points_and_pairing():
+    """Two synthetic cameras: triangulation returns the 3D points and fixes a left/right swap in one view."""
+    import numpy as np
+    from before_contact import stream
+    rng = np.random.default_rng(0)
+    intr = np.array([600.0, 600.0, 320.0, 240.0])
+
+    def look(cam_pos):   # camera-to-world [R | t] for a camera at cam_pos looking at the origin
+        z = -cam_pos / np.linalg.norm(cam_pos)
+        x = np.cross([0.0, 0.0, 1.0], z); x /= np.linalg.norm(x)
+        y = np.cross(z, x)
+        return np.concatenate([np.stack([x, y, z], 1), cam_pos[:, None]], 1)
+
+    Ea, Eb = look(np.array([1.0, 0.3, 0.8])), look(np.array([-0.2, 1.1, 0.9]))
+    pts = rng.normal(0, 0.15, (5, 2, stream.NPTS, 3))
+
+    def project(E, p):
+        cam = (p - E[:, 3]) @ E[:, :3]
+        return np.stack([cam[..., 0] / cam[..., 2] * intr[0] + intr[2], cam[..., 1] / cam[..., 2] * intr[1] + intr[3]], -1)
+
+    pa, pb = project(Ea, pts), project(Eb, pts)[:, ::-1]          # camera B has left and right swapped
+    val = np.ones(pts.shape[:-1], bool)
+    out, ok = stream.triangulate_pair(pa, val, pb, val, Ea, Eb, intr, intr)
+    assert ok.all() and np.abs(out - pts).max() < 1e-4
+    # a hand that jumps to the other slot for one frame is put back
+    seq = np.tile(pts[:1], (6, 1, 1, 1))
+    seq[3] = seq[3, ::-1]
+    fixed, _ = stream.stabilise_slots(seq, np.ones(seq.shape[:-1], bool), reach=0.1)
+    assert np.allclose(fixed[3], pts[0])

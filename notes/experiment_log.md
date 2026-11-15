@@ -572,3 +572,25 @@ Halving the frame rate costs 4-6 points mid-reach; a quarter of the rate costs 1
 4 frames/s the model is near chance until late. A model trained only at 30 fps falls apart at
 lower rates (one camera at 15 fps: 43.8 at 40% against 52.6).
 
+### Two-camera triangulation: accuracy, coverage, and a slot tracker (08:10-08:20) -- tracker not adopted
+
+Triangulated hand centre against the annotation: 0.8 cm median, 2.5 cm at the 90th percentile
+(wrist 1.4 / 3.6 cm). The two cameras' object centres agree to 1.2 cm median.
+
+Coverage of the reaching hand, by reach completion:
+
+| share of frames (%) | 0-20% | 20-40% | 40-60% | 60-80% | 80-100% |
+|---|---|---|---|---|---|
+| camera A sees the hand | 94 | 94 | 96 | 94 | 97 |
+| camera B sees the hand | 91 | 93 | 95 | 95 | 97 |
+| both see it | 87 | 90 | 91 | 89 | 94 |
+| triangulated in the reaching side's slot | 77 | 81 | 86 | 86 | 94 |
+| triangulated in either slot | 86 | 89 | 94 | 96 | 98 |
+
+So early on about 9% of frames hold the reaching hand in the other slot, and 7% are lost because
+the two rays do not meet within 4 cm. A causal tracker that swaps the slots to keep each hand
+continuous (`stream.stabilise_slots`) was tested for the 3D and 2D inputs (dev, 3 seeds, mean of
+predictable and hard at 30 / 40 / 50 / 60%): two cameras 46.2 / 50.9 / 63.9 / 80.2 without,
+44.4 / 49.8 / 62.5 / 79.6 with; one camera 43.4 / 49.4 / 58.4 / 68.3 without, 44.4 / 48.6 / 57.2 /
+66.8 with. No gain; the two-sided model evidently copes with the flips already. Not adopted.
+
