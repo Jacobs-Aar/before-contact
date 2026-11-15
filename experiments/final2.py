@@ -93,8 +93,10 @@ def main(gen: str) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     side = dict(groups=G, aux_side=0.5)
     plain = dict(groups=G)
+    time_aug = dict(time_warp=0.25, start_crop=6, epochs=80)      # adopted for the one-camera inputs in generation 5
+    side_2d, side_lift = {**side, "jitter": 0.2, **time_aug}, {**side, **time_aug}
     singles = {  # key: (dataset, hyper-parameters, debiasing)
-        "rgb2d": ("wb2d", side, "loss"), "lift3d": ("ref3d", side, "loss"), "depth3d": ("depth3d_near", side, "loss"), "tri3d": ("tri3d", side, "loss"),
+        "rgb2d": ("wb2d", side_2d, "loss"), "lift3d": ("ref3d", side_lift, "loss"), "rgb2d_ref": ("wb2d", side, "loss"), "depth3d": ("depth3d_near", side, "loss"), "tri3d": ("tri3d", side, "loss"),
         "gt2d": ("gt2d", plain, "loss"), "gt3d": ("gt3d", plain, "loss"),
         "rgb2d_none": ("wb2d", side, "none"), "rgb2d_weights": ("wb2d", side, "weights"), "rgb2d_resample": ("wb2d", side, "resample"),
     }
@@ -118,6 +120,7 @@ def main(gen: str) -> None:
         layout = np.load(out_dir / f"layout_logp_{split}.npy") if (out_dir / f"layout_logp_{split}.npy").exists() else None
         rows = [
             ("one RGB camera", "estimated 2D keypoints", P["rgb2d"], wb, g_cam, cuts_cam),
+            ("one RGB camera", "estimated 2D keypoints, without the added augmentation (generation 4)", P["rgb2d_ref"], wb, g_cam, cuts_cam),
             ("one RGB camera", "learned 3D lift of the hand", P["lift3d"], wb, g_cam, cuts_cam),
             ("one RGB camera", "2D + learned 3D lift (combined)", gm(P["rgb2d"], P["lift3d"]), wb, g_cam, cuts_cam),
             ("one RGB-D camera", "keypoints lifted with the depth image", P["depth3d"], wb, g_cam, cuts_cam),
@@ -128,7 +131,7 @@ def main(gen: str) -> None:
             ("ceiling: dataset hand annotation", "2D", P["gt2d"], wb, g_cam, cuts_cam),
             ("ceiling: dataset hand annotation", "3D", P["gt3d"], wb, g_cam, cuts_cam),
             ("bias study, one RGB camera", "no debiasing", P["rgb2d_none"], wb, g_cam, cuts_cam),
-            ("bias study, one RGB camera", "layout-only model added to the logits in training", P["rgb2d"], wb, g_cam, cuts_cam),
+            ("bias study, one RGB camera", "layout-only model added to the logits in training", P["rgb2d_ref"], wb, g_cam, cuts_cam),
             ("bias study, one RGB camera", "loss weighted by 1 / layout probability", P["rgb2d_weights"], wb, g_cam, cuts_cam),
             ("bias study, one RGB camera", "distractors resampled from target positions (no layout model)", P["rgb2d_resample"], wb, g_cam, cuts_cam),
         ]

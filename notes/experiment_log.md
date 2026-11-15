@@ -611,3 +611,48 @@ The one-camera model gains about 5 points per two extra subjects at 40-60% and h
 off; it would keep improving with more people. The two-camera model depends much less on the
 amount of data mid-reach (3D geometry generalises across people) but still gains early.
 
+### Stacked augmentation with longer training (dev, 2 seeds; 08:40-08:55) -- adopted for the one-camera inputs
+
+Mean of predictable and hard:
+
+| input | training | 20% | 30% | 40% | 50% | 60% | 70% |
+|---|---|---|---|---|---|---|---|
+| one RGB, 2D | reference (40 epochs) | 40.2 | 43.6 | 49.3 | 58.5 | 69.0 | 80.0 |
+| one RGB, 2D | scene jitter 0.08 | 40.2 | 43.9 | 50.3 | 58.9 | 69.2 | 80.8 |
+| one RGB, 2D | scene jitter 0.2 | 39.2 | 42.8 | 48.6 | 58.7 | 69.0 | 81.2 |
+| one RGB, 2D | scene jitter 0.2, 80 epochs | 42.8 | 45.9 | 51.2 | 60.0 | 69.6 | 79.8 |
+| one RGB, 2D | jitter 0.2 + time warp + late start, 80 epochs | 41.8 | 46.7 | 53.0 | 61.7 | 72.0 | 81.5 |
+| one RGB, 2D | the same, 120 epochs | 42.9 | 48.4 | 52.0 | 61.4 | 71.0 | 80.3 |
+| learned lift | reference | 40.4 | 45.0 | 50.7 | 62.5 | 74.3 | 84.5 |
+| learned lift | time warp + late start, 80 epochs | 42.0 | 46.9 | 53.1 | 64.6 | 75.5 | 85.1 |
+| depth lift (sturdier) | reference | 41.3 | 47.0 | 54.0 | 62.9 | 74.4 | 85.5 |
+| depth lift (sturdier) | time warp + late start, 80 epochs | 43.2 | 48.0 | 55.0 | 62.9 | 74.9 | 85.3 |
+| two cameras, 3D | reference | 41.1 | 46.2 | 50.9 | 63.9 | 80.2 | 91.5 |
+| two cameras, 3D | time warp + late start, 80 epochs | 40.9 | 45.3 | 52.5 | 65.6 | 79.8 | 91.5 |
+
+Each augmentation alone does little; together with twice the training they give the one-camera
+2D model about +3 on both groups from 30% to 60%, and the learned lift about +2. That clears the
+noise, in line with the model being short of data. For the depth lift and the two-camera input the
+change is within noise, so they stay as they were. Generation 5 = generation 4 with this change in
+the two one-camera inputs (and therefore in every combination that uses them).
+
+## Generation 5 on the test sets (09:00; `notes/results/g5/`) -- current result
+
+Generation 4 plus the augmentation stack in the two one-camera inputs. Unseen subjects, official axis:
+
+| sensors | input | samples | 20% | 30% | 40% | 50% | 60% | 70% | 90% |
+|---|---|---|---|---|---|---|---|---|---|
+| one RGB camera | 2D, generation 4 | hard | 39.7 | 47.0 | 55.0 | 67.8 | 73.4 | 81.8 | 91.4 |
+| one RGB camera | 2D, generation 5 | hard | 42.4 | 47.2 | 59.8 | 65.6 | 74.3 | 80.4 | 90.8 |
+| one RGB camera | 2D, generation 4 | all | 44.4 | 49.8 | 56.4 | 66.8 | 74.5 | 82.0 | 91.3 |
+| one RGB camera | 2D, generation 5 | all | 45.0 | 50.3 | 59.1 | 65.6 | 75.6 | | |
+| one RGB camera | 2D + lift, generation 4 | hard | 42.1 | 48.8 | 57.8 | 68.7 | 77.6 | 83.2 | 91.3 |
+| one RGB camera | 2D + lift, generation 5 | hard | 44.4 | 48.3 | 62.1 | 70.1 | 79.3 | 82.7 | 91.6 |
+| one RGB camera | 2D + lift, generation 4 | all | 48.5 | 51.5 | 58.5 | 68.7 | 78.3 | | |
+| one RGB camera | 2D + lift, generation 5 | all | 49.1 | 52.7 | 62.6 | 70.2 | 79.5 | | |
+| two RGB cameras | 3D + both 2D, generation 4 | hard | 50.7 | 62.0 | 73.0 | 81.3 | 92.0 | 95.0 | 100 |
+| two RGB cameras | 3D + both 2D, generation 5 | hard | 49.0 | 63.0 | 72.7 | 82.3 | 90.7 | 94.3 | 99.3 |
+
+A gain of 1-4 points for the one-camera combination, as the dev folds predicted; the two-camera
+row is unchanged within noise.
+
