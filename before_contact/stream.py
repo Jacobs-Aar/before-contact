@@ -356,11 +356,17 @@ def depth_path(root: str | Path, rec: dict, t: int) -> Path:
     return Path(root) / rec["subject"] / rec["sequence"] / rec["serial"] / f"aligned_depth_to_color_{t:06d}.png"
 
 
-def lift_with_depth(root: str, rec: dict, pts: np.ndarray, val: np.ndarray, win: int = 3, max_range: float = 2.5):
+def lift_with_depth(root: str, rec: dict, pts: np.ndarray, val: np.ndarray, win: int = 3, max_range: float = 2.5,
+                    near: bool = False, hand_band: float = 0.08):
     """Lift one camera's 2D keypoints [T, 2, 24, 2] to camera-frame 3D with that camera's depth image.
 
     Depth is the median of the valid readings in a small window around the keypoint; a keypoint
     with no reading there, or one further than `max_range` metres, is dropped.
+
+    near=True is a sturdier variant for hands, which are thin and in front of the table: the
+    reading is the nearer quartile of the window (so a keypoint on the hand's edge does not pick
+    up the table behind it), and a hand joint further than `hand_band` metres from the hand's
+    median depth is pulled to that median.
     """
     from PIL import Image
     fx, fy, cx, cy = rec["intrinsics"]
@@ -376,20 +382,29 @@ def lift_with_depth(root: str, rec: dict, pts: np.ndarray, val: np.ndarray, win:
             patch = depth[max(v - win, 0): v + win + 1, max(u - win, 0): u + win + 1]
             patch = patch[(patch > 0.1) & (patch < max_range)]
             if patch.size:
-                z = float(np.median(patch))
+                z = float(np.percentile(patch, 25) if near else np.median(patch))
                 out[i, s, j] = ((pts[i, s, j, 0] - cx) / fx * z, (pts[i, s, j, 1] - cy) / fy * z, z)
                 ok[i, s, j] = True
+        if near:
+            for s in (0, 1):
+                h = ok[i, s, HAND0:]
+                if h.sum() >= 4:
+                    zs = out[i, s, HAND0:, 2]
+                    med = float(np.median(zs[h]))
+                    for j in np.flatnonzero(h & (np.abs(zs - med) > hand_band)):
+                        jj = HAND0 + j
+                        out[i, s, jj] = ((pts[i, s, jj, 0] - cx) / fx * med, (pts[i, s, jj, 1] - cy) / fy * med, med)
     return out, ok
 
 
-def build_depth(recs: list[dict], cfg: dict, clean: bool = True) -> ReachSet:
+def build_depth(recs: list[dict], cfg: dict, clean: bool = True, near: bool = False) -> ReachSet:
     """Single RGB-D camera: estimated keypoints lifted to camera-frame 3D with the depth image."""
     P, V, O, S, Y, M, C = [], [], [], [], [], [], []
     for r in recs:
         p, v = wb_points(r)
         if clean:
             v = clean_identity(p, v)
-        p3, v3 = lift_with_depth(cfg["data"]["root"], r, p, v)
+        p3, v3 = lift_with_depth(cfg["data"]["root"], r, p, v, near=near)
         P.append(p3); V.append(v3); O.append(r["obj_center_3d"][r["start"]]); S.append(_box_size(r))
         Y.append(r["target"]); M.append(_meta(r)); C.append(np.asarray(r["ycb_ids"]))
     ds = ReachSet(P, V, O, S, Y, M, C)

@@ -7,6 +7,78 @@ Aaron Jacobs, Sijia Li, Soumya Teotia, Eric Zhu.
 video frames from the early part of the reach, can we tell which object they are going for?
 How does accuracy change as we (a) use fewer frames and (b) answer earlier in the reach?
 
+## Current results
+
+Two pipelines live side by side. The **baseline** (`data.py`, `models.py`, `engine.py`; tag
+`v1-baseline`) is described further down. The **streaming pipeline** (`stream.py`, `refine.py`,
+`dev.py`, `experiments/`) is the current one:
+
+- The person is observed with a whole-body pose estimator (both arms, both hands, every frame),
+  so nothing at test time depends on the dataset's hand annotation.
+- A causal model runs over every frame and gives a prediction at each one.
+- The table-layout shortcut (see "Two properties of DexYCB" below) is removed in training, and every
+  result is reported separately for samples where layout alone predicts the target ("predictable")
+  and where it does not ("hard").
+
+Unseen subjects, hard samples, top-1 accuracy (%), three seeds. Reach completion is measured from
+the first recorded frame. Full tables, both test sets and both axes: [`notes/results/g2/summary.md`](notes/results/g2/summary.md).
+
+| sensors | input | 20% | 30% | 40% | 50% | 60% | 70% | 90% |
+|---|---|---|---|---|---|---|---|---|
+| baseline v1 | detected arm + dataset hand annotation, 8 frames | 22 | 27 | 32 | 51 | 59 | 75 | 83 |
+| one RGB camera | estimated 2D keypoints | 40 | 47 | 55 | 68 | 73 | 82 | 91 |
+| one RGB camera | 2D + learned 3D lift of the hand | 42 | 49 | 58 | 69 | 78 | 83 | 91 |
+| one RGB-D camera | depth lift + 2D + learned lift | 43 | 50 | 62 | 72 | 81 | 86 | 95 |
+| two RGB cameras | triangulated 3D keypoints | 54 | 66 | 68 | 79 | 88 | 95 | 99 |
+| two RGB cameras | triangulated 3D + both cameras' 2D | 51 | 62 | 73 | 81 | 92 | 95 | 100 |
+| ceiling | dataset hand annotation, 3D | 50 | 53 | 66 | 80 | 91 | 97 | 100 |
+
+Chance is 26%. The two-camera rows rest on 100 hard recordings (about +-5 points). On all
+samples the same models score within a few points of these numbers, because the layout shortcut
+has been removed (one RGB camera: 44 / 50 / 56 / 67 / 74 / 82 / 91).
+
+![Accuracy on hard samples, unseen subjects](notes/results/g2/accuracy_hard_test_recording.png)
+
+What the experiments showed (details and every table in [`notes/experiment_log.md`](notes/experiment_log.md)):
+
+1. **The layout shortcut can be removed without discarding data.** Three remedies each add about
+   10 points on hard samples: adding a frozen layout-only model to the logits during training,
+   weighting samples by how badly layout predicts them, and moving each sample's distractors to
+   positions drawn from where targets sit. With the last one, unseen subjects score the same on
+   predictable and hard samples at every stage (46/45, 52/51, 57/57, 66/67 at 20-50%).
+2. **Depth is the main lever early in the reach.** Two cameras triangulated beat one camera by
+   12-17 points at 20-40%. A lifter that guesses depth from one camera helps only a little.
+3. **Estimated keypoints are as good as the dataset's 2D hand annotation** for this task; in the
+   image plane, tracking precision is not the limit.
+4. **The amount of training data is a limit**: every two extra training subjects add about 5 points mid-reach.
+5. **Frames matter in the streaming model.** Trained for mixed frame rates it loses about 2 points
+   at 15 frames/s and 5-9 at 7.5 frames/s mid-reach.
+6. **The recording starts before the reach does** in a quarter of the recordings (the arm starts
+   to move 20-35% of the way to contact). Measured from motion onset the curves are 1-4 points higher.
+7. Tried and rejected: object-class embeddings (memorises), candidate-centred trajectory features
+   (no change), smoothing the keypoints (worse), a one-camera model imitating the two-camera model
+   (looked good in development through a leak, worse on unseen subjects).
+
+### Running the streaming pipeline
+
+```bash
+# once: preprocess as below, then the pose estimator in its own environment (about 1 h on an RTX 2080)
+python -m venv envs/pose
+envs/pose/bin/pip install rtmlib pyyaml tqdm && envs/pose/bin/pip uninstall -y onnxruntime
+envs/pose/bin/pip install "onnxruntime-gpu[cuda,cudnn]" && envs/pose/bin/pip install --no-deps -e .
+envs/pose/bin/python scripts/extract_wholebody.py
+
+# optional, for the RGB-D rows: depth images of the two cameras (about 6 GB kept)
+python scripts/download_dexycb.py --serials 932122061900 932122062010 --depth --skip-common
+
+# all rows of the table above: trains every configuration with 3 seeds, about 10 minutes
+PYTHONPATH=experiments python experiments/final2.py g2
+```
+
+A model trains in about 10 seconds, so ideas are compared with subject-wise cross-validation
+inside the training subjects (`before_contact/dev.py`); the test subjects are only used for the
+final table. The scripts in `experiments/` are the individual studies, in the order they were run.
+
 ## What is in here
 
 | Piece | Where |
@@ -19,6 +91,11 @@ How does accuracy change as we (a) use fewer frames and (b) answer earlier in th
 | Candidate-ranking model (single-frame when the frame budget is 1) | `before_contact/models.py` |
 | Training-free baselines | `before_contact/baselines.py` |
 | Experiment grid, tables and figures | `scripts/run_sweep.py`, `scripts/summarize.py` |
+| Whole-body pose estimator (arms and hands on every frame) | `scripts/extract_wholebody.py` |
+| Streaming model, feature groups, augmentations, two-camera triangulation, depth lifting | `before_contact/stream.py` |
+| Learned causal hand refiner / 3D lifter | `before_contact/refine.py` |
+| Cross-validation harness and the individual studies | `before_contact/dev.py`, `experiments/` |
+| Running record of every experiment and result | `notes/experiment_log.md`, `notes/results/` |
 
 Not implemented: highlighting the predicted object with a segmentation mask, the
 occluded-arm test, and the KIT Bimanual Actions dataset.
@@ -33,7 +110,7 @@ pytest                                   # tests on synthetic data, no download 
 
 Everything fits on one 8 GB GPU (developed on an RTX 2080).
 
-## Running the experiments
+## Running the baseline experiments
 
 ```bash
 # 1. Data: ~120 GB of downloads in total, ~14 GB kept (two cameras, RGB + labels).
@@ -137,6 +214,16 @@ Both were found while testing the pipeline and are handled in the code.
    shows whether a method reads the person or the layout.
 
 ## Open decisions for the team
+
+0. **Where 0% of the reach is.** The first recorded frame (current) or the frame the hand starts to
+   move. A quarter of the recordings begin with the subject standing still for 20-35% of the timeline.
+   Both are reported in `notes/results/g2/`.
+0. **Which bias remedy to headline.** The frozen layout model in the loss did best on the development
+   folds; resampling the distractors needs no layout model and is the cleanest on unseen subjects.
+0. **Which sensor set-up is the main result.** One RGB camera, one RGB-D camera, or two RGB cameras
+   with the dataset's calibration.
+
+The items below concern the baseline pipeline.
 
 1. **Ground-truth object boxes.** Object locations come from the dataset, not a detector.
 2. **Pose detector.** Keypoint R-CNN is the simple first choice. Its wrist lands a median of
