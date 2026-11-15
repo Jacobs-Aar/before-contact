@@ -587,7 +587,7 @@ class StreamModel(nn.Module):
 DEFAULTS = dict(groups=("dyn", "rel", "shape"), sides="pool", hidden=128, layers=1, dropout=0.2, epochs=40, batch=64,
                 lr=2e-3, wd=1e-2, mirror=True, noise=0.006, jitter=0.0, early_weight=0.0, aux_side=0.0,
                 fake_distractors=0.0, drop_distractors=0.0, bias_weight=0.0, sample_weight=False, label_smooth=0.0,
-                frame_drop=0.0, class_dim=0)
+                frame_drop=0.0, class_dim=0, resample=0.0)
 
 
 def to_device(ds: ReachSet, device: str) -> dict:
@@ -622,15 +622,38 @@ def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
         pts = torch.einsum("btsjd,bed->btsje", pts, R) + shift.view(B, 1, 1, 1, D)
         obj = torch.einsum("bnd,bed->bne", obj, R) + shift
         osize = osize * sc.view(B, 1, 1)
+    resampled = torch.zeros(B, dtype=torch.bool, device=dev)
+    if hp["resample"] > 0 and "target_bank" in b:
+        # Move every distractor of a sample to a position drawn from where targets sit. The reach
+        # and its target are untouched, so the label stays valid, the model sees a new set of
+        # alternatives each epoch, and in these samples position says nothing about which is the target.
+        bank, bank_size = b["target_bank"], b["size_bank"]
+        resampled = torch.rand(B, generator=gen, device=dev) < hp["resample"]
+        is_t = torch.zeros_like(omask)
+        is_t[torch.arange(B, device=dev), y] = True
+        pick = torch.randint(len(bank), omask.shape, generator=gen, device=dev)
+        new = bank[pick] + torch.randn(omask.shape + (D,), generator=gen, device=dev) * 0.03
+        if hp["mirror"]:
+            new = new * sign.view(B, 1, D)
+        if hp["jitter"] > 0:
+            new = torch.einsum("bnd,bed->bne", new, R) + shift
+        tpos = obj[torch.arange(B, device=dev), y].unsqueeze(1)
+        move = omask & ~is_t & resampled.unsqueeze(1) & ((new - tpos).norm(dim=-1) > 0.10)
+        obj = torch.where(move.unsqueeze(-1), new, obj)
+        osize = torch.where(move.unsqueeze(-1), bank_size[pick], osize)
     if hp["fake_distractors"] > 0 and "target_bank" in b:
         # Fill empty candidate slots with synthetic distractors drawn from where targets sit, so
         # that "being in the usual target spot" stops identifying the target.
         bank, bank_size, bank_cls = b["target_bank"], b["size_bank"], b["cls_bank"]
         add = (~omask) & (torch.rand(omask.shape, generator=gen, device=dev) < hp["fake_distractors"])
+        if hp["resample"] > 0:
+            add = add & resampled.unsqueeze(1)
         pick = torch.randint(len(bank), omask.shape, generator=gen, device=dev)
         new = bank[pick] + torch.randn(omask.shape + (D,), generator=gen, device=dev) * 0.03
         if hp["mirror"]:
             new = new * sign.view(B, 1, D)
+        if hp["jitter"] > 0:
+            new = torch.einsum("bnd,bed->bne", new, R) + shift
         far = (new.unsqueeze(2) - obj.unsqueeze(1)).norm(dim=-1).masked_fill(~omask.unsqueeze(1), 9).min(-1).values > 0.12
         add = add & far
         obj = torch.where(add.unsqueeze(-1), new, obj)
@@ -646,7 +669,7 @@ def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
     if hp["frame_drop"] > 0:   # hide random frames of the pose stream so the model copes with gaps
         hide = torch.rand(val.shape[:2], generator=gen, device=dev) < hp["frame_drop"]
         val = val & ~hide.view(B, -1, 1, 1)
-    return dict(pts=pts, val=val, obj=obj, osize=osize, omask=omask, ocls=ocls, up=up, y=y, length=b["length"], is_right=side)
+    return dict(pts=pts, val=val, obj=obj, osize=osize, omask=omask, ocls=ocls, up=up, y=y, length=b["length"], is_right=side, resampled=resampled)
 
 
 def frame_mask(length: torch.Tensor, T: int) -> torch.Tensor:
@@ -682,13 +705,15 @@ def train_model(train: ReachSet, hp: dict, seed: int = 0, device: str = "cuda", 
         for i in range(0, train.M, hp["batch"]):
             idx = perm[i:i + hp["batch"]]
             b = {k: (v[idx] if not k.endswith("_bank") else v) for k, v in data.items()}
-            fake_ok = bias_t is None and teach_t is None
-            b = augment(b, hp if fake_ok else {**hp, "fake_distractors": 0.0, "drop_distractors": 0.0}, gen)
+            fake_ok = teach_t is None and (bias_t is None or hp["resample"] > 0)
+            b = augment(b, hp if fake_ok else {**hp, "fake_distractors": 0.0, "drop_distractors": 0.0, "resample": 0.0}, gen)
             x = featurize(b["pts"], b["val"], b["obj"], b["osize"], b["omask"], tuple(hp["groups"]), b["up"])
             logits, side = model(x, b["omask"], b["ocls"])
             fm = frame_mask(b["length"], T).float()
             if bias_t is not None and hp["bias_weight"] > 0:
-                logits = logits + hp["bias_weight"] * bias_t[idx].unsqueeze(1).masked_fill(~b["omask"].unsqueeze(1), 0)
+                keep = (~b["resampled"]).float().view(-1, 1, 1)   # the layout model only speaks for real layouts
+                real = b["omask"] & data["omask"][idx]
+                logits = logits + hp["bias_weight"] * keep * bias_t[idx].unsqueeze(1).masked_fill(~real.unsqueeze(1), 0)
             tgt = b["y"].unsqueeze(1).expand(-1, T)
             loss_t = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), tgt.reshape(-1), reduction="none",
                                      label_smoothing=hp["label_smooth"]).view(-1, T)

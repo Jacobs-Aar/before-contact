@@ -196,3 +196,48 @@ into along / lateral / vertical parts using the table normal (`canon` group).
 One slow lesson: experiments on the CPU take 25 minutes each against 1-2 on the GPU; a set of them
 was stopped and 45 minutes were lost waiting on it after the extraction had finished.
 
+### What limits the early part? (one RGB camera, debiased, hard samples, dev; 05:15-05:35)
+
+Tried, no gain
+| change | 20% | 30% | 40% | 50% | 60% |
+|---|---|---|---|---|---|
+| reference (dyn+rel+shape) | 36.0 | 41.8 | 46.8 | 58.8 | 68.8 |
+| + candidate-centred trajectory features (`canon`) | 34.4 | 40.9 | 47.0 | 57.2 | 68.1 |
+| `canon` instead of dyn+rel | 35.2 | 41.4 | 47.4 | 56.6 | 66.6 |
+| + object class embedding | 35.9 | 39.9 | 44.2 | 52.8 | 62.4 |
+| dropout 0.4 | 35.1 | 40.9 | 46.6 | 56.5 | 69.1 |
+| hidden 64 | 36.2 | 39.6 | 44.9 | 55.5 | 67.9 |
+| mirror averaging at test time | 36.7 | 41.6 | 47.0 | 58.3 | 68.5 |
+(two cameras: `canon` 45.6 / 51.0 / 61.2 at 30/40/50% against 44.0 / 48.4 / 62.6; class embedding -6 to -10.)
+
+Object class hurts everywhere: with 20 classes and about 700 training recordings it memorises
+which objects a subject picked. Dropped.
+
+Which hand
+| change | 10% | 20% | 30% | 40% | 50% |
+|---|---|---|---|---|---|
+| reference | 31.3 | 36.0 | 41.8 | 46.8 | 58.8 |
+| oracle: only the reaching arm and hand shown | 38.6 | 40.5 | 44.7 | 47.5 | 57.6 |
+| auxiliary loss: predict which hand reaches (0.5) | 34.6 | 39.1 | 43.1 | 48.8 | 58.5 |
+Knowing the hand is worth 3-7 points in the first third and nothing later. The auxiliary loss
+recovers about half of that for free; kept.
+
+Amount of training data (held-out subjects 1 and 5, hard samples)
+| training subjects | 20% | 30% | 40% | 50% | 60% | 70% |
+|---|---|---|---|---|---|---|
+| 2 | 40.2 | 45.1 | 52.2 | 62.2 | 72.5 | 79.0 |
+| 4 | 43.5 | 52.0 | 58.6 | 67.1 | 76.9 | 84.1 |
+| 6 | 47.5 | 57.3 | 61.4 | 73.7 | 81.0 | 85.5 |
+Accuracy on the training subjects' own hard samples with 6 subjects: 53 / 57 / 65 / 72 / 81 / 89.
+Each two extra subjects add about 5 points mid-reach and the curve has not flattened: the model
+is short of data, not of capacity (training accuracy is no higher than held-out accuracy).
+Subjects also differ a lot (this fold is 15 points easier than the average fold at 30-50%).
+
+Single RGB-D camera (keypoints lifted with the depth image), debiased, hard:
+37.1 / 42.0 / 44.7 / 48.8 / 59.7 / 69.6 / 80.6 / 90.9 / 94.6 at 10..90%. Like RGB early, better late.
+
+Decision. Since data is the limit and people cannot be synthesised, enlarge what can be: the set
+of alternatives. `resample` moves a sample's distractors to positions drawn from where targets
+sit, every epoch; the reach and its label are untouched. This both multiplies the negatives and
+makes position uninformative by construction, with no layout model involved.
+
