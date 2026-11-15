@@ -615,7 +615,7 @@ class StreamModel(nn.Module):
 DEFAULTS = dict(groups=("dyn", "rel", "shape"), sides="pool", hidden=128, layers=1, dropout=0.2, epochs=40, batch=64,
                 lr=2e-3, wd=1e-2, mirror=True, noise=0.006, jitter=0.0, early_weight=0.0, aux_side=0.0,
                 fake_distractors=0.0, drop_distractors=0.0, bias_weight=0.0, sample_weight=False, label_smooth=0.0,
-                frame_drop=0.0, class_dim=0, resample=0.0, time_warp=0.0, start_crop=0, aux_end=0.0)
+                frame_drop=0.0, class_dim=0, resample=0.0, time_warp=0.0, start_crop=0, aux_end=0.0, strides=())
 
 
 def to_device(ds: ReachSet, device: str) -> dict:
@@ -714,6 +714,11 @@ def augment(b: dict, hp: dict, gen: torch.Generator) -> dict:
         pts = g(pts, lo) * (1 - w) + g(pts, hi) * w
         val = g(val, lo) & g(val, hi)
         length = new_len
+    if len(hp["strides"]) > 0:   # observe only every s-th frame (a lower camera frame rate), s drawn per sample
+        choice = torch.tensor(hp["strides"], device=dev)[torch.randint(len(hp["strides"]), (B,), generator=gen, device=dev)]
+        phase = (torch.rand(B, generator=gen, device=dev) * choice).long()
+        keep = (torch.arange(val.shape[1], device=dev).view(1, -1) - phase.view(B, 1)) % choice.view(B, 1) == 0
+        val = val & keep.view(B, -1, 1, 1)
     if hp["frame_drop"] > 0:   # hide random frames of the pose stream so the model copes with gaps
         hide = torch.rand(val.shape[:2], generator=gen, device=dev) < hp["frame_drop"]
         val = val & ~hide.view(B, -1, 1, 1)
@@ -789,10 +794,13 @@ def train_model(train: ReachSet, hp: dict, seed: int = 0, device: str = "cuda", 
 
 
 @torch.no_grad()
-def predict(model: StreamModel, ds: ReachSet, device: str = "cuda", tta: bool = False) -> np.ndarray:
-    """Class probabilities at every frame [M, T, 5]."""
+def predict(model: StreamModel, ds: ReachSet, device: str = "cuda", tta: bool = False, stride: int = 1) -> np.ndarray:
+    """Class probabilities at every frame [M, T, 5]. stride > 1 shows the model only every stride-th frame."""
     model.eval()
     data = to_device(ds, device)
+    if stride > 1:
+        keep = torch.arange(data["val"].shape[1], device=device) % stride == 0
+        data["val"] = data["val"] & keep.view(1, -1, 1, 1)
     out = []
     for i in range(0, ds.M, 256):
         sl = slice(i, i + 256)
