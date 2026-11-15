@@ -297,3 +297,65 @@ The lift helps by 8-10 points at 30-40% where the hand starts inside the region 
 covers, and not at all elsewhere: it cannot extrapolate depth to hand positions it never saw
 annotated. Next: combine inputs (2D + lift, + depth image, + second camera).
 
+### Combining inputs (dev, hard samples, 2 seeds each; 06:30-06:40)
+
+Combination = geometric mean of the models' probabilities.
+
+| sensors | input | 10% | 20% | 30% | 40% | 50% | 60% | 70% |
+|---|---|---|---|---|---|---|---|---|
+| one RGB camera | estimated 2D | 34.6 | 39.1 | 43.1 | 48.8 | 58.5 | 69.2 | 79.2 |
+| one RGB camera | refined 2D | 32.7 | 38.1 | 43.4 | 48.2 | 59.7 | 70.0 | 78.9 |
+| one RGB camera | learned 3D lift | 34.4 | 38.2 | 43.8 | 48.7 | 62.8 | 73.8 | 82.6 |
+| one RGB camera | 2D + lift | 35.8 | 39.8 | 47.8 | 51.4 | 61.9 | 73.5 | 83.0 |
+| one RGB-D camera | depth lift | 39.5 | 44.1 | 47.8 | 53.4 | 61.9 | 71.8 | 81.2 |
+| one RGB-D camera | depth + 2D + learned lift | 38.0 | 41.7 | 48.1 | 54.2 | 64.4 | 76.5 | 86.7 |
+| two RGB cameras | triangulated 3D | 33.5 | 39.5 | 44.9 | 48.9 | 62.7 | 77.0 | 88.5 |
+| two RGB cameras | both cameras' 2D | 29.4 | 36.0 | 40.4 | 49.5 | 60.2 | 72.8 | 83.0 |
+| two RGB cameras | 3D + both 2D | 34.1 | 39.3 | 46.4 | 57.1 | 68.4 | 81.0 | 89.0 |
+| ceiling | dataset hand 2D | 28.8 | 30.3 | 37.2 | 45.0 | 57.8 | 71.4 | 82.7 |
+| ceiling | dataset hand 3D | 32.5 | 38.1 | 44.9 | 53.6 | 69.2 | 83.5 | 93.6 |
+
+Combining helps by 3-8 points from 30% on. Caveat: averaging the two cameras brings some layout
+bias back (predictable 45 vs hard 34 at 10%), because each model's small residual bias is shared
+while their motion evidence is not.
+
+### Where the hand starts decides how early a reach can be read (dev, hard samples)
+
+Recordings grouped by when the hand enters the region the dataset annotates (over the table):
+
+| input | group | 10% | 20% | 30% | 40% | 50% | 60% | 70% |
+|---|---|---|---|---|---|---|---|---|
+| one RGB, 2D | in the region from the start (19%) | 39.5 | 47.7 | 53.2 | 62.3 | 75.0 | 84.1 | 90.5 |
+| one RGB, 2D | enters by 20-50% (49%) | 35.2 | 38.8 | 43.5 | 50.9 | 61.4 | 73.8 | 84.0 |
+| one RGB, 2D | enters after 50% (20%) | 28.1 | 29.5 | 29.5 | 30.9 | 34.4 | 41.3 | 57.3 |
+| RGB-D, depth lift | in the region from the start | 48.9 | 58.9 | 66.7 | 69.4 | 79.4 | 87.8 | 92.8 |
+| RGB-D, depth lift | enters after 50% | 28.4 | 31.7 | 31.5 | 35.5 | 37.9 | 43.1 | 57.5 |
+| two RGB, triangulated | in the region from the start | 47.1 | 53.5 | 67.3 | 71.8 | 81.4 | 92.3 | 96.2 |
+| two RGB, triangulated | enters after 50% | 30.0 | 25.0 | 25.5 | 22.7 | 27.1 | 43.3 | 66.2 |
+| dataset hand 3D | in the region from the start | 56.7 | 71.7 | 78.3 | 85.6 | 92.8 | 96.1 | 100 |
+
+In a fifth of the recordings every input, including depth, stays at chance until half-way.
+
+### The recording starts before the reach does (06:45)
+
+Motion onset of the reaching hand (last frame before its peak speed at which it is slower than 10%
+of the peak) as a share of the recording-to-contact timeline: median 0.03, upper quartile 0.20,
+90th percentile 0.31. For the "enters after 50%" group the median is 0.28. So for a quarter of the
+recordings the first 20-35% of the official axis is the subject standing still. (The earlier check
+that "the arm moves within a frame or two" was made on subject 1 only.)
+
+Scoring the same models with 0% at motion onset (models unchanged, still causal from frame 0):
+
+| sensors | input | axis | 10% | 20% | 30% | 40% | 50% | 60% | 70% |
+|---|---|---|---|---|---|---|---|---|---|
+| one RGB camera | 2D + learned lift | recording | 35.8 | 39.8 | 47.8 | 51.4 | 61.9 | 73.5 | 83.0 |
+| one RGB camera | 2D + learned lift | onset | 35.6 | 42.3 | 52.5 | 57.7 | 69.6 | 80.6 | 86.7 |
+| one RGB-D camera | depth + 2D + learned lift | recording | 38.0 | 41.7 | 48.1 | 54.2 | 64.4 | 76.5 | 86.7 |
+| one RGB-D camera | depth + 2D + learned lift | onset | 37.5 | 44.8 | 52.6 | 61.3 | 73.1 | 84.1 | 89.7 |
+| two RGB cameras | 3D + both 2D | recording | 34.1 | 39.3 | 46.4 | 57.1 | 68.4 | 81.0 | 89.0 |
+| two RGB cameras | 3D + both 2D | onset | 34.3 | 40.4 | 51.6 | 64.6 | 79.7 | 88.2 | 92.9 |
+
+The official axis is kept; the onset axis is reported beside it as an open decision for the team.
+Onset uses the dataset handedness and the whole trajectory, which is fine for an evaluation axis
+(contact, the other end of the axis, is also only known afterwards) but not for a model input.
+
