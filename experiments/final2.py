@@ -53,7 +53,7 @@ def train_predict(name: str, hp: dict, debias: str, cache: Path) -> dict:
         kw = {"weights": w / w.mean()}
     elif debias == "resample":
         hp = {**hp, "resample": 1.0}
-    elif debias == "teacher":   # layout model in the label loss + imitation of the two-camera teacher (out-of-fold on the training subjects)
+    elif debias == "teacher":   # tried in generation 3 and rejected: imitation of the two-camera model (needs experiments/g15_distill.py first)
         hp, kw = {**hp, "bias_weight": 1.0, "teacher_weight": 0.8}, {"bias": logp, "teacher": np.load("data/cache/teacher_dev_wb2d.npy")}
     models = [stream.train_model(d, hp, s, device=dev.DEVICE, **kw) for s in SEEDS]
     out = {split: np.stack([stream.predict(m, ds.subset(ds.split == split), device=dev.DEVICE) for m in models]) for split in ("test", "test_seen")}
@@ -96,7 +96,6 @@ def main(gen: str) -> None:
     singles = {  # key: (dataset, hyper-parameters, debiasing)
         "rgb2d": ("wb2d", side, "loss"), "lift3d": ("ref3d", side, "loss"), "depth3d": ("depth3d", side, "loss"), "tri3d": ("tri3d", side, "loss"),
         "gt2d": ("gt2d", plain, "loss"), "gt3d": ("gt3d", plain, "loss"),
-        "rgb2d_student": ("wb2d", side, "teacher"), "lift3d_student": ("ref3d", side, "teacher"),
         "rgb2d_none": ("wb2d", side, "none"), "rgb2d_weights": ("wb2d", side, "weights"), "rgb2d_resample": ("wb2d", side, "resample"),
     }
     probs = {}
@@ -121,8 +120,6 @@ def main(gen: str) -> None:
             ("one RGB camera", "estimated 2D keypoints", P["rgb2d"], wb, g_cam, cuts_cam),
             ("one RGB camera", "learned 3D lift of the hand", P["lift3d"], wb, g_cam, cuts_cam),
             ("one RGB camera", "2D + learned 3D lift (combined)", gm(P["rgb2d"], P["lift3d"]), wb, g_cam, cuts_cam),
-            ("one RGB camera", "2D, trained to imitate the two-camera model", P["rgb2d_student"], wb, g_cam, cuts_cam),
-            ("one RGB camera", "2D + learned lift, both imitating the two-camera model (combined)", gm(P["rgb2d_student"], P["lift3d_student"]), wb, g_cam, cuts_cam),
             ("one RGB-D camera", "keypoints lifted with the depth image", P["depth3d"], wb, g_cam, cuts_cam),
             ("one RGB-D camera", "depth lift + 2D + learned lift (combined)", gm(P["depth3d"], P["rgb2d"], P["lift3d"]), wb, g_cam, cuts_cam),
             ("two RGB cameras", "triangulated 3D keypoints", P["tri3d"], tri, g_rec, cuts_rec),
@@ -168,7 +165,7 @@ def write_report(results: list[dict], out_dir: Path, gen: str) -> None:
                 lines.append(f"| {r['sensor']} | {r['label']} | {name} | " + " | ".join(f"{100 * v:.1f}" for v in r["onset"][key]) + " |")
         lines.append("")
     (out_dir / "summary.md").write_text("\n".join(lines))
-    pick = ["estimated 2D keypoints", "2D + learned lift, both imitating the two-camera model (combined)", "depth lift + 2D + learned lift (combined)",
+    pick = ["estimated 2D keypoints", "2D + learned 3D lift (combined)", "depth lift + 2D + learned lift (combined)",
             "triangulated 3D + both cameras' 2D (combined)", "3D"]
     colors = ["#2a78d6", "#1baf7a", "#eda100", "#eb6834", "#898781"]
     for axis in ("onset", "recording"):

@@ -490,3 +490,24 @@ gap (it inherits the combination's residual bias); not adopted there.
 Rule adopted from here on: a change counts as an improvement only if predictable and hard both
 hold or rise, or their mean rises; hard alone is not enough.
 
+## Generation 3 on the test sets (07:43) -- imitation rejected
+
+Unseen subjects, one RGB camera, official axis:
+
+| input | samples | 20% | 30% | 40% | 50% | 60% | 70% |
+|---|---|---|---|---|---|---|---|
+| 2D (generation 2) | hard | 39.7 | 47.0 | 55.0 | 67.8 | 73.4 | 81.8 |
+| 2D (generation 2) | all | 44.4 | 49.8 | 56.4 | 66.8 | 74.5 | 82.0 |
+| 2D imitating the two-camera model | hard | 37.5 | 41.4 | 50.5 | 59.5 | 67.3 | 74.8 |
+| 2D imitating the two-camera model | all | 42.7 | 47.0 | 53.7 | 62.0 | 70.5 | 78.7 |
+| 2D + lift (generation 2) | hard | 42.1 | 48.8 | 57.8 | 68.7 | 77.6 | 83.2 |
+| 2D + lift, both imitating | hard | 40.0 | 44.7 | 52.6 | 65.4 | 70.9 | 78.2 |
+
+On subjects nothing has seen, imitation is 2-8 points worse. The dev gain was the leak flagged
+above (the teacher's out-of-fold predictions carried information about the student's held-out
+subjects), not a real effect. Generation 2 stays the result. `notes/results/g3/` is kept as the
+record of this negative result; `experiments/final2.py` is back to the generation-2 configuration.
+
+Lesson for the protocol: anything that passes one model's out-of-fold outputs to another model
+needs nested folds to be judged on the dev set; otherwise only the test subjects can judge it.
+
