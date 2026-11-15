@@ -144,3 +144,34 @@ def test_baselines_and_training_beat_chance(workspace):
     metrics = train_one(cfg, splits, verbose=False)
     assert len(metrics["test"]["acc"]) == len(cfg["eval"]["progress"])
     assert metrics["test"]["acc"][-1] > metrics["test"]["chance"]
+
+
+def test_stream_features_and_model_are_causal():
+    """A prediction at frame t must not change when later frames are altered."""
+    import torch
+    from before_contact import stream
+    g = torch.Generator().manual_seed(0)
+    B, T, N = 4, 20, 4
+    for D in (2, 3):
+        pts = torch.randn(B, T, 2, stream.NPTS, D, generator=g) * 0.3
+        val = torch.rand(B, T, 2, stream.NPTS, generator=g) > 0.3
+        val[:, :6, 0] = False                  # one side appears late
+        val[0, :, 1] = False
+        obj, osize = torch.randn(B, N, D, generator=g) * 0.3, torch.rand(B, N, 3, generator=g)
+        omask = torch.ones(B, N, dtype=torch.bool)
+        omask[1, 3] = False
+        groups = ("dyn", "rel", "shape", "abs")
+        x = stream.featurize(pts, val, obj, osize, omask, groups)
+        model = stream.StreamModel(x.shape[-1], hidden=16, sides="pool", aux_side=True).eval()
+        cut = 9
+        pts2, val2 = pts.clone(), val.clone()
+        pts2[:, cut + 1:] = torch.randn(B, T - cut - 1, 2, stream.NPTS, D, generator=g)
+        val2[:, cut + 1:] = ~val[:, cut + 1:]
+        x2 = stream.featurize(pts2, val2, obj, osize, omask, groups)
+        assert torch.allclose(x[:, :cut + 1], x2[:, :cut + 1], atol=1e-6)
+        for sides in ("pool", "concat"):
+            model = stream.StreamModel(x.shape[-1], hidden=16, sides=sides).eval()
+            with torch.no_grad():
+                a, b = model(x, omask)[0], model(x2, omask)[0]
+            assert torch.allclose(a[:, :cut + 1], b[:, :cut + 1], atol=1e-5)
+            assert torch.isinf(a[1, :, 3]).all()
