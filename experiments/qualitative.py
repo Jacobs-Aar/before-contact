@@ -166,7 +166,7 @@ def clip(ex: Example, tag: str, title: str) -> Path:
 def main(gen: str, n_clips: int) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     ctx = ek.Context("test")
-    P = ek.load_probs(gen, "resample", "test")
+    P = ek.load_probs(gen, ek.HEADLINE, "test")
     probs = {rid: (ek.gm(*p), level) for rid, _, _, p, level in ek.rows(P, ctx) if rid in dict(MODELS)}
     by_key = {stream.sample_key(r): r for r in recs()}
     ds = ctx.cam

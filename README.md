@@ -29,12 +29,13 @@ intervals, both test sets and both axes: [`docs/final_results.md`](docs/final_re
 | sensors | input | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 90% |
 |---|---|---|---|---|---|---|---|---|---|
 | baseline v1 (recording axis) | detected arm + dataset hand annotation, 8 frames | 24 | 22 | 27 | 32 | 51 | 59 | 75 | 83 |
-| one RGB camera | 2D keypoints + learned 3D lift of the hand | 40 | 44 | 52 | 63 | 74 | 82 | 86 | 90 |
-| one RGB-D camera | depth lift + 2D + learned lift | 40 | 47 | 54 | 65 | 77 | 85 | 90 | 94 |
-| two RGB cameras | triangulated 3D + both cameras' 2D | 38 | 55 | 64 | 71 | 84 | 89 | 94 | 99 |
-| ceiling | dataset hand annotation, 3D | 42 | 52 | 57 | 72 | 85 | 94 | 98 | 98 |
+| one RGB camera | 2D keypoints + learned 3D lift of the hand | 39 | 46 | 51 | 62 | 73 | 80 | 85 | 92 |
+| one RGB-D camera | depth lift + 2D + learned lift | 37 | 46 | 53 | 66 | 74 | 84 | 89 | 95 |
+| two RGB cameras | triangulated 3D + both cameras' 2D | 41 | 52 | 61 | 76 | 84 | 91 | 95 | 100 |
+| ceiling | dataset hand annotation, 3D | 42 | 50 | 55 | 71 | 84 | 94 | 98 | 99 |
 
-Chance is 25%. The intervals over recordings are about +-7 points for the one-camera rows (214
+All rows except the baseline are trained with a frozen layout-only model in the loss (below) and
+run without it. Chance is 25%. The intervals over recordings are about +-7 points for the one-camera rows (214
 hard samples) and +-9 for the two-camera row (100 hard recordings).
 
 ![Accuracy on hard samples, unseen subjects](docs/figures/final_headline_hard_onset.png)
@@ -43,21 +44,28 @@ What the experiments showed (the story in [`docs/project_overview.md`](docs/proj
 every experiment in [`notes/experiment_log.md`](notes/experiment_log.md)):
 
 1. **The layout shortcut is large and can be trained out without discarding data.** With no remedy
-   a model is 6 to 21 points better on predictable than on hard samples. Moving each sample's
-   distractors to typical target positions brings the difference to within about 4 points of zero
-   for three of the four inputs; adding a frozen layout-only model to the logits, or weighting
-   samples by how badly layout predicts them, does about as well. A small advantage remains in the
-   first 20-30% of the reach for the 3D inputs.
+   a model is 6 to 21 points better on predictable than on hard samples (25 to 34 points at the
+   start of the reach). The main results use a *layout model in the loss*: a model that sees only
+   the object positions is trained first and frozen; while the main model trains, the layout
+   model's log-probabilities are added to its scores before the loss, so the main model is only
+   rewarded for what the layout cannot explain. At test time the main model runs alone. Scored on
+   predictable and hard samples separately
+   ([figure](docs/figures/final_predictable_vs_hard.png)), the final models show no detectable
+   layout advantage from about a third of the reach on; in the first tenth an advantage of 14 to
+   21 points remains. Moving each sample's distractors to typical target positions, or weighting
+   samples by how badly layout predicts them, does about as well.
 2. **Depth is the main lever early in the reach.** Two cameras triangulated (hand located to
    0.9 cm) match a model fed the dataset's 3D hand annotation up to half-reach; one RGB-D camera
    is in between; one RGB camera is last.
 3. **Estimated keypoints are as good as the dataset's 2D hand annotation** for this task; in the
    image plane, tracking precision is not the limit.
 4. **The amount of training data is a limit**: every two extra training subjects add about 5 points mid-reach.
-5. **Frames matter in the streaming model.** Halving the frame rate to 15 per second costs 4-8
-   points mid-reach, 7.5 per second costs 10-18.
+5. **Frames matter in the streaming model.** Halving the frame rate to 15 per second costs 2-7
+   points between 20% and 60% of the reach, 7.5 per second costs 7-18. The recurrent model reads
+   every frame from the first one; giving it a fixed set of frames from the start of the movement
+   instead is no better, because the per-frame motion features already carry most of the history.
 6. **In real time:** a reach lasts about 0.8 s; with two cameras the prediction is right 65% of
-   the time 0.5 s before contact and 90% at 0.3 s (hard samples).
+   the time 0.5 s before contact and 91% at 0.3 s (hard samples).
 7. Tried and rejected: object-class embeddings, candidate-centred trajectory features, smoothing
    the keypoints, a one-camera model imitating the two-camera model (looked good in development
    through a leak, worse on unseen subjects).
@@ -76,7 +84,7 @@ python scripts/download_dexycb.py --serials 932122061900 932122062010 --depth --
 
 # final run: every input x every bias remedy, five seeds (about 1 hour), then tables and figures
 PYTHONPATH=experiments python experiments/final3.py final session
-PYTHONPATH=experiments python experiments/final_framerate.py final session
+PYTHONPATH=experiments python experiments/final_framerate.py final
 PYTHONPATH=experiments python experiments/pose_error.py final
 PYTHONPATH=experiments python experiments/make_tables.py final
 PYTHONPATH=experiments python experiments/figures.py final
@@ -227,8 +235,8 @@ Both were found while testing the pipeline and are handled in the code.
 ## Open decisions for the team
 
 Decided for the final results (15 Nov): reach completion is measured from motion onset; the
-headline bias remedy is resampled distractors, with the layout model in the loss reported beside
-it; one RGB-D camera and two RGB cameras are the main set-ups, one RGB camera is reported with them.
+bias remedy of the main results is the layout model in the loss, with resampled distractors
+reported beside it; one RGB-D camera and two RGB cameras are the main set-ups, one RGB camera is reported with them.
 
 Still open: object positions come from the dataset (a detector is the next ablation), and whether
 to try further ideas before the report (listed at the end of `docs/project_overview.md`).

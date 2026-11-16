@@ -21,6 +21,7 @@ METHODS = {"resample": "distractors resampled from target positions",
            "loss": "layout-only model added to the logits in training",
            "weights": "loss weighted by 1 / layout probability",
            "none": "no debiasing"}
+HEADLINE, ALTERNATIVE = "loss", "resample"       # the bias remedy of the main tables and figures, and the one it is compared with
 INPUTS = ("rgb2d", "lift3d", "depth3d", "tri3d", "gt2d", "gt3d")
 
 gm = lambda *ps: np.exp(np.mean([np.log(np.clip(p, 1e-6, None)) for p in ps], 0))
@@ -124,3 +125,12 @@ def bootstrap_diff(a: np.ndarray, b: np.ndarray, mask: np.ndarray, cluster: np.n
     """Mean and 95% interval of the paired difference a - b over mask."""
     lo_hi = bootstrap(a - b, mask, cluster, n, seed)
     return (a - b)[mask].mean(0), lo_hi
+
+
+def bootstrap_gap(values: np.ndarray, predictable: np.ndarray, cluster: np.ndarray, n: int = 2000, seed: int = 0):
+    """Mean and 95% interval [2, K] of (accuracy on predictable samples) - (accuracy on hard samples)."""
+    rng = np.random.default_rng(seed)
+    R = cluster.max() + 1
+    counts = rng.multinomial(R, np.full(R, 1 / R), size=n)[:, cluster]
+    part = lambda m: ((counts * m[None]) @ values) / np.clip((counts * m[None]).sum(1, keepdims=True), 1, None)
+    return values[predictable].mean(0) - values[~predictable].mean(0), np.percentile(part(predictable) - part(~predictable), [2.5, 97.5], axis=0)

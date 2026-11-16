@@ -177,6 +177,11 @@ def test_stream_features_and_model_are_causal():
                 a, b = model(x, omask)[0], model(x2, omask)[0]
             assert torch.allclose(a[:, :cut + 1], b[:, :cut + 1], atol=1e-5)
             assert torch.isinf(a[1, :, 3]).all()
+        for history, k in (("start", 8), ("recent", 8), ("recent", 1)):     # fixed-frame variants
+            model = stream.StreamModel(x.shape[-1], hidden=16, history=history, hist_k=k).eval()
+            with torch.no_grad():
+                a, b = model(x, omask)[0], model(x2, omask)[0]
+            assert torch.allclose(a[:, :cut + 1], b[:, :cut + 1], atol=1e-5)
 
 
 def test_triangulation_recovers_points_and_pairing():

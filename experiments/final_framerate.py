@@ -1,6 +1,6 @@
 """Frame budget on the test subjects for the final configuration.
 
-    PYTHONPATH=experiments python experiments/final_framerate.py <generation> [within]
+    PYTHONPATH=experiments python experiments/final_framerate.py <generation>
 
 One model per input is trained with the frame rate varied per sample (every 1st, 2nd, 4th or 8th
 frame) and tested at each rate; between observed frames the model holds its last observation.
@@ -18,18 +18,18 @@ from common import dataset, dev, dev_set
 from before_contact import stream
 from before_contact.stream import PROGRESS
 
-gen, within = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
+gen = sys.argv[1]
 SEEDS, STRIDES = (0, 1, 2, 3, 4), (1, 2, 4, 8, 16)
-HP = dict(groups=("dyn", "rel", "shape"), aux_side=0.5, resample=1.0, resample_within=within, strides=(1, 2, 4, 8))
+HP = dict(groups=("dyn", "rel", "shape"), aux_side=0.5, bias_weight=1.0, strides=(1, 2, 4, 8))   # layout model in the loss, as in the main tables
 ctx = ek.Context("test")
 out = {}
 lines = ["# Frame budget (unseen subjects)", "",
          "The model is shown every s-th frame and holds its last observation in between. One model per input, trained with the rate varied "
-         f"per sample and tested at each rate. Top-1 accuracy (%), mean of {len(SEEDS)} seeds, onset axis, bias remedy: resampled distractors.", ""]
+         f"per sample and tested at each rate. Top-1 accuracy (%), mean of {len(SEEDS)} seeds, onset axis, bias remedy: layout model in the loss.", ""]
 for name, level, title in (("wb2d", "cam", "One RGB camera, estimated 2D keypoints"), ("tri3d", "rec", "Two RGB cameras, triangulated 3D keypoints")):
-    d, _, _ = dev_set(name)
+    d, _, logp = dev_set(name)
     ds, g, on, _ = ctx.view(level)
-    models = [stream.train_model(d, HP, s, device=dev.DEVICE) for s in SEEDS]
+    models = [stream.train_model(d, HP, s, device=dev.DEVICE, bias=logp) for s in SEEDS]
     cut = ek.cut_onset(ds.length, on)
     out[name] = {}
     lines += [f"## {title}", "", "| frames per second | samples | " + " | ".join(f"{100 * q:.0f}%" for q in PROGRESS) + " |", "|---|---|" + "---|" * len(PROGRESS)]

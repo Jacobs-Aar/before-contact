@@ -28,7 +28,7 @@ outcome.
 ```bash
 # 1. train and evaluate everything (about 1.5 hours on one GPU); writes results/final/
 PYTHONPATH=experiments python experiments/final3.py final session
-PYTHONPATH=experiments python experiments/final_framerate.py final session
+PYTHONPATH=experiments python experiments/final_framerate.py final
 PYTHONPATH=experiments python experiments/pose_error.py final
 
 # 2. tables, figures, examples (minutes, no training)
@@ -47,6 +47,11 @@ whole-body keypoints, depth images and calibration for the two cameras). Step 2 
   The older *recording axis* (0% = first recorded frame) is reported alongside where stated.
 - **Hard / predictable samples**: split by a model that sees only the object layout. Hard = the
   layout alone points at the wrong object.
+- **Bias remedy of the main results**: the *layout model in the loss*. A frozen layout-only model's
+  log-probabilities are added to the main model's scores during training, so the main model is
+  only rewarded for what the layout cannot explain; at test time the main model runs alone.
+  Explained in `project_overview.md` section 6 and drawn in `figures/diagram_layout_in_loss`.
+  Resampled distractors are the alternative reported beside it.
 - **Unseen subjects**: subjects 8 and 9; nothing was trained or chosen on them.
 - **Colours in figures**: blue = one RGB camera, green = one RGB-D camera, orange = two RGB cameras,
   grey = references (chance, layout only, dataset annotation).

@@ -633,9 +633,13 @@ class StreamModel(nn.Module):
     """
 
     def __init__(self, feat_dim: int, hidden: int = 128, sides: str = "pool", dropout: float = 0.2, layers: int = 1,
-                 aux_side: bool = False, class_dim: int = 0):
+                 aux_side: bool = False, class_dim: int = 0, history: str = "gru", hist_k: int = 8):
         super().__init__()
         self.sides = sides
+        self.history, self.hist_k = history, hist_k
+        if history != "gru":   # a fixed number of frames instead of a recurrent state (see _static)
+            self.squeeze = nn.Linear(hidden, 32)
+            self.static = nn.Sequential(nn.Linear(32 * hist_k + 1, hidden), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hidden, hidden), nn.ReLU())
         self.cls = nn.Embedding(22, class_dim) if class_dim > 0 else None
         in_dim = feat_dim * (2 if sides == "concat" else 1) + class_dim
         self.enc = nn.Sequential(nn.Linear(in_dim, hidden), nn.ReLU(), nn.Dropout(dropout), nn.Linear(hidden, hidden), nn.ReLU())
@@ -644,6 +648,22 @@ class StreamModel(nn.Module):
         self.gru2 = nn.GRU(hidden, hidden, batch_first=True)
         self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(hidden, 1))
         self.side_head = nn.Linear(hidden, 1) if aux_side else None
+
+    def _static(self, h: torch.Tensor) -> torch.Tensor:
+        """History from a fixed set of frames, h [M, T, H] -> [M, T, H].
+
+        "start":  hist_k frames evenly spaced from the first frame to the current one
+        "recent": the last hist_k frames (hist_k = 1: the current frame only)
+        The time since the first frame is appended, which a recurrent model can count for itself.
+        """
+        M, T, _ = h.shape
+        t = torch.arange(T, device=h.device)
+        if self.history == "start":
+            idx = (t.view(T, 1) * torch.linspace(0, 1, self.hist_k, device=h.device).view(1, -1)).round().long()
+        else:
+            idx = (t.view(T, 1) - torch.arange(self.hist_k - 1, -1, -1, device=h.device).view(1, -1)).clamp(min=0)
+        z = self.squeeze(h)[:, idx].flatten(2)                       # [M, T, K * 32]
+        return self.static(torch.cat([z, (t.float() / 30).view(1, T, 1).expand(M, T, 1)], -1))
 
     def forward(self, x: torch.Tensor, omask: torch.Tensor, ocls: torch.Tensor | None = None):
         """x [B, T, 2, N, F] -> logits [B, T, N] (padded candidates at -inf), side logits [B, T, 2] or None."""
@@ -656,14 +676,15 @@ class StreamModel(nn.Module):
         h = self.enc(x)                                              # [B, T, S, N, H]
         H = h.shape[-1]
         h = h.permute(0, 2, 3, 1, 4).reshape(B * S * N, T, H)
-        h, _ = self.gru(h)
+        h = self.gru(h)[0] if self.history == "gru" else self._static(h)
         h = h.reshape(B, S, N, T, H)
         m = omask.view(B, 1, N, 1, 1).float()
         mean = (h * m).sum(2, keepdim=True) / m.sum(2, keepdim=True).clamp(min=1)
         mx = h.masked_fill(m == 0, -1e4).max(2, keepdim=True).values
         h = h + self.mix(torch.cat([h, mean.expand_as(h), mx.expand_as(h)], -1))
-        h2, _ = self.gru2(h.reshape(B * S * N, T, H))
-        h = h + h2.reshape(B, S, N, T, H)
+        if self.history == "gru":
+            h2, _ = self.gru2(h.reshape(B * S * N, T, H))
+            h = h + h2.reshape(B, S, N, T, H)
         score = self.head(h).squeeze(-1)                             # [B, S, N, T]
         logits = torch.logsumexp(score, dim=1).permute(0, 2, 1)      # [B, T, N]
         logits = logits.masked_fill(~omask.view(B, 1, N), float("-inf"))
@@ -678,7 +699,8 @@ class StreamModel(nn.Module):
 DEFAULTS = dict(groups=("dyn", "rel", "shape"), sides="pool", hidden=128, layers=1, dropout=0.2, epochs=40, batch=64,
                 lr=2e-3, wd=1e-2, mirror=True, noise=0.006, jitter=0.0, early_weight=0.0, aux_side=0.0,
                 fake_distractors=0.0, drop_distractors=0.0, bias_weight=0.0, sample_weight=False, label_smooth=0.0,
-                frame_drop=0.0, class_dim=0, resample=0.0, resample_within="", resample_tries=1, resample_min=0.10, time_warp=0.0, start_crop=0, aux_end=0.0, strides=(), teacher_weight=0.5)
+                frame_drop=0.0, class_dim=0, resample=0.0, resample_within="", resample_tries=1, resample_min=0.10, time_warp=0.0, start_crop=0, aux_end=0.0, strides=(), teacher_weight=0.5,
+                history="gru", hist_k=8)
 
 
 def to_device(ds: ReachSet, device: str) -> dict:
@@ -830,7 +852,7 @@ def train_model(train: ReachSet, hp: dict, seed: int = 0, device: str = "cuda", 
     with torch.no_grad():
         probe = featurize(data["pts"][:2], data["val"][:2], data["obj"][:2], data["osize"][:2], data["omask"][:2], tuple(hp["groups"]), data["up"][:2])
     model = StreamModel(probe.shape[-1], hp["hidden"], hp["sides"], hp["dropout"], hp["layers"], hp["aux_side"] > 0,
-                        hp["class_dim"]).to(device)
+                        hp["class_dim"], hp["history"], hp["hist_k"]).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=hp["lr"], weight_decay=hp["wd"])
     steps = hp["epochs"] * ((train.M + hp["batch"] - 1) // hp["batch"])
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=hp["lr"], total_steps=steps, pct_start=0.15)

@@ -32,7 +32,7 @@ def main(gen: str) -> None:
     d = json.loads((Path("results") / gen / "summary.json").read_text())
     meta = d["meta"]
     R = {(r["split"], r["method"], r["id"]): r for r in d["rows"]}
-    row = lambda rid, method="resample", split="test": R[(split, method, rid)]
+    row = lambda rid, method=ek.HEADLINE, split="test": R[(split, method, rid)]
     TAB.mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------------ long csv
@@ -61,8 +61,10 @@ def main(gen: str) -> None:
          "Tables on the *recording axis* (0% = first recorded frame) are given further down for comparison with the first version.",
          "- **Hard / predictable**: a model that sees only the object layout (no person) labels each sample. \"Predictable\" = it picks the target, "
          "\"hard\" = it does not. A model that reads the person scores alike on both.",
-         "- **Bias remedy**: main tables use *resampled distractors* (the other objects are moved to typical target positions during training). "
-         "The comparison with the other remedies is in its own section.",
+         "- **Bias remedy**: main tables use the *layout model in the loss*. A model that sees only the object layout is trained first and frozen. "
+         "While the main model trains, the layout model's log-probabilities are added to its scores before the loss, so whatever the layout "
+         "already explains earns the main model nothing and it has to learn from the person. At test time the layout model is removed and the "
+         "main model runs on its own. The comparison with the other remedies is in its own section.",
          "- **Sensors**: every row states what it needs at test time. Object positions come from the dataset in all rows. "
          "No row uses the dataset's hand annotation at test time except the two ceiling rows.",
          "- **Test sets**: unseen subjects = subjects 8 and 9 (never used for training or for any choice); seen subjects = held-out recordings of the training subjects.", ""]
@@ -85,10 +87,22 @@ def main(gen: str) -> None:
     L += [f"| {row(i)['sensor']} | {row(i)['label']} | {ci(row(i)['onset']['all'])} |" for i in MAIN]
     L += [f"| no person | object layout only | {pl(row('layout_cam', 'none')['onset']['all'])} |", ""]
 
-    L += ["## 3. Predictable against hard samples (unseen subjects, onset axis, resampled distractors)", ""] + hdr("sensors | input | samples")
+    ctx = ek.Context("test")
+    P = {m: {rid: (p, lvl) for rid, _, _, p, lvl in ek.rows(ek.load_probs(gen, m, "test"), ctx)} for m in (ek.HEADLINE, ek.ALTERNATIVE)}
+    L += [f"## 3. Did the model learn the layout? Predictable against hard samples (unseen subjects, onset axis, {SHORT[ek.HEADLINE]})", "",
+          "The layout model is not used at test time, so these are the main model's own predictions. If it had learned the layout shortcut it would "
+          "score higher on predictable samples (where the layout points at the target) than on hard ones. \"Gap\" = predictable minus hard in points, "
+          "with the 95% interval; an interval that contains zero means no layout advantage can be shown.", ""] + hdr("sensors | input | samples")
     for i in MAIN[:6]:
-        for g in ("predictable", "hard"):
+        for g in ("predictable", "hard", "all"):
             L.append(f"| {row(i)['sensor']} | {row(i)['label']} | {g} ({row(i)['n'][g]}) | {pl(row(i)['onset'][g])} |")
+        ds, g, on, cluster = ctx.view(P[ek.HEADLINE][i][1])
+        mean, (lo, hi) = ek.bootstrap_gap(ek.credit(P[ek.HEADLINE][i][0], ds, ek.cut_onset(ds.length, on)).mean(0), g, cluster)
+        L.append(f"| | | **gap** | " + " | ".join(f"{100 * m:+.0f} [{100 * x:+.0f}, {100 * y:+.0f}]" for m, x, y in zip(mean, lo, hi)) + " |")
+    L += ["", "For reference, the same inputs trained with no remedy (gap only):", ""] + hdr("sensors | input | samples")
+    for rid, name in SINGLE:
+        r = row(rid, "none")
+        L.append(f"| {r['sensor']} | {r['label']} | gap, no remedy | " + " | ".join(f"{100 * (a - b):+.0f}" for a, b in zip(r["onset"]["predictable"]["mean"], r["onset"]["hard"]["mean"])) + " |")
     L.append("")
 
     # ------------------------------------------------------------------ bias remedies
@@ -104,8 +118,6 @@ def main(gen: str) -> None:
     L.append("")
 
     # paired differences resample - loss on hard samples and on all samples
-    ctx = ek.Context("test")
-    P = {m: {rid: (p, lvl) for rid, _, _, p, lvl in ek.rows(ek.load_probs(gen, m, "test"), ctx)} for m in ("resample", "loss")}
     L += ["### Resampled distractors minus layout model in the loss (paired over the same samples; points, 95% interval)", ""] + hdr("row | samples")
     for rid in ("rgb_2d", "rgb_2d_lift", "rgbd_depth", "rgbd_all", "two_tri", "two_tri_2d"):
         lvl = P["resample"][rid][1]
@@ -117,12 +129,12 @@ def main(gen: str) -> None:
             L.append(f"| {row(rid)['sensor']}: {row(rid)['label']} | {name} | " + " | ".join(f"{100 * m:+.1f} [{100 * x:+.0f}, {100 * y:+.0f}]" for m, x, y in zip(mean, lo, hi)) + " |")
     L.append("")
 
-    for m in ("loss",):
+    for m in (ek.ALTERNATIVE,):
         L += [f"### Main rows with the other remedy ({SHORT[m]}), hard samples", ""] + hdr("sensors | input")
         L += [f"| {row(i, m)['sensor']} | {row(i, m)['label']} | {ci(row(i, m)['onset']['hard'])} |" for i in MAIN] + [""]
 
     # ------------------------------------------------------------------ other views
-    L += ["## 5. Seen subjects, unseen recordings (onset axis, resampled distractors)", ""] + hdr("sensors | input | samples")
+    L += [f"## 5. Seen subjects, unseen recordings (onset axis, {SHORT[ek.HEADLINE]})", ""] + hdr("sensors | input | samples")
     for i in MAIN[:6]:
         for g in ("all", "hard"):
             L.append(f"| {row(i)['sensor']} | {row(i)['label']} | {g} ({row(i, split='test_seen')['n'][g]}) | {pl(row(i, split='test_seen')['onset'][g])} |")
@@ -131,7 +143,7 @@ def main(gen: str) -> None:
           "For comparison with the first version of the project, which was scored on this axis.", ""] + hdr("sensors | input")
     L += [f"| {row(i)['sensor']} | {row(i)['label']} | {ci(row(i)['recording']['hard'])} |" for i in MAIN] + [""]
     L += ["## 7. All inputs and combinations (unseen subjects, hard samples, onset axis)", ""] + hdr("sensors | input")
-    L += [f"| {r['sensor']} | {r['label']} | {pl(r['onset']['hard'])} |" for (s, m, _), r in R.items() if s == "test" and m == "resample"] + [""]
+    L += [f"| {r['sensor']} | {r['label']} | {pl(r['onset']['hard'])} |" for (s, m, _), r in R.items() if s == "test" and m == ek.HEADLINE] + [""]
 
     fr = Path("results") / gen / "frame_rate.md"
     if fr.exists():
@@ -160,10 +172,11 @@ def main(gen: str) -> None:
         (TAB / path).write_text("\n".join(out).replace("%", "\\%").replace("\\\\%", "\\%"))
 
     esc = lambda s: s.replace("&", "\\&")
-    rows_of = lambda g, axis="onset", method="resample": [(esc(row(i, method)["sensor"].replace("ceiling: dataset hand annotation", "dataset hand (ceiling)")), esc(row(i, method)["label"]), row(i, method)[axis][g]) for i in MAIN]
+    rows_of = lambda g, axis="onset", method=ek.HEADLINE: [(esc(row(i, method)["sensor"].replace("ceiling: dataset hand annotation", "dataset hand (ceiling)")), esc(row(i, method)["label"]), row(i, method)[axis][g]) for i in MAIN]
     tex("main_hard_onset.tex", f"Top-1 accuracy (\\%) on hard samples of unseen subjects against reach completion (0\\% = motion onset). Mean of {len(meta['seeds'])} seeds; $\\pm$ half-width of the 95\\% interval over recordings.",
         "tab:main-hard", rows_of("hard"), with_ci=True)
     tex("main_all_onset.tex", "Top-1 accuracy (\\%) on all samples of unseen subjects against reach completion (0\\% = motion onset).", "tab:main-all", rows_of("all"), with_ci=True)
+    tex("main_predictable_onset.tex", "Top-1 accuracy (\\%) on predictable samples of unseen subjects against reach completion (0\\% = motion onset); compare with Table~\\ref{tab:main-hard}.", "tab:main-predictable", rows_of("predictable"), with_ci=True)
     tex("main_hard_recording.tex", "Top-1 accuracy (\\%) on hard samples of unseen subjects on the recording axis (0\\% = first recorded frame).", "tab:main-hard-recording", rows_of("hard", "recording"))
     bias = []
     for rid, name in SINGLE:

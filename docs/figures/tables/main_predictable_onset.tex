@@ -1,0 +1,23 @@
+\begin{table*}[t]
+\centering
+\small
+\caption{Top-1 accuracy (\%) on predictable samples of unseen subjects against reach completion (0\% = motion onset); compare with Table~\ref{tab:main-hard}.}
+\label{tab:main-predictable}
+\begin{tabular}{llrrrrrrrrr}
+\toprule
+Sensors & Input & 10\% & 20\% & 30\% & 40\% & 50\% & 60\% & 70\% & 80\% & 90\% \\
+\midrule
+one RGB camera & estimated 2D keypoints & 47.8\,{\scriptsize$\pm$8} & 50.1\,{\scriptsize$\pm$8} & 57.9\,{\scriptsize$\pm$8} & 59.6\,{\scriptsize$\pm$9} & 68.0\,{\scriptsize$\pm$8} & 80.1\,{\scriptsize$\pm$6} & 82.9\,{\scriptsize$\pm$6} & 87.1\,{\scriptsize$\pm$5} & 91.4\,{\scriptsize$\pm$4} \\
+ & 2D + learned 3D lift (combined) & 54.7\,{\scriptsize$\pm$9} & 56.8\,{\scriptsize$\pm$9} & 61.3\,{\scriptsize$\pm$9} & 65.5\,{\scriptsize$\pm$8} & 73.7\,{\scriptsize$\pm$8} & 83.3\,{\scriptsize$\pm$6} & 86.3\,{\scriptsize$\pm$5} & 90.8\,{\scriptsize$\pm$4} & 95.3\,{\scriptsize$\pm$3} \\
+\midrule
+one RGB-D camera & keypoints lifted with the depth image & 54.1\,{\scriptsize$\pm$8} & 54.2\,{\scriptsize$\pm$8} & 57.6\,{\scriptsize$\pm$8} & 60.4\,{\scriptsize$\pm$8} & 64.9\,{\scriptsize$\pm$8} & 72.8\,{\scriptsize$\pm$7} & 82.0\,{\scriptsize$\pm$6} & 92.0\,{\scriptsize$\pm$4} & 94.7\,{\scriptsize$\pm$3} \\
+ & depth lift + 2D + learned lift (combined) & 57.6\,{\scriptsize$\pm$9} & 57.6\,{\scriptsize$\pm$9} & 61.1\,{\scriptsize$\pm$9} & 65.4\,{\scriptsize$\pm$9} & 72.2\,{\scriptsize$\pm$8} & 83.4\,{\scriptsize$\pm$6} & 87.5\,{\scriptsize$\pm$5} & 92.8\,{\scriptsize$\pm$4} & 96.8\,{\scriptsize$\pm$2} \\
+\midrule
+two RGB cameras & triangulated 3D keypoints & 49.6\,{\scriptsize$\pm$10} & 52.0\,{\scriptsize$\pm$10} & 56.4\,{\scriptsize$\pm$10} & 62.7\,{\scriptsize$\pm$10} & 70.6\,{\scriptsize$\pm$9} & 81.4\,{\scriptsize$\pm$7} & 93.5\,{\scriptsize$\pm$4} & 96.9\,{\scriptsize$\pm$3} & 98.6\,{\scriptsize$\pm$1} \\
+ & triangulated 3D + both cameras' 2D (combined) & 54.2\,{\scriptsize$\pm$10} & 59.0\,{\scriptsize$\pm$10} & 64.1\,{\scriptsize$\pm$9} & 70.6\,{\scriptsize$\pm$9} & 75.7\,{\scriptsize$\pm$8} & 88.4\,{\scriptsize$\pm$6} & 95.2\,{\scriptsize$\pm$4} & 96.4\,{\scriptsize$\pm$3} & 98.6\,{\scriptsize$\pm$2} \\
+\midrule
+dataset hand (ceiling) & 2D & 35.6\,{\scriptsize$\pm$5} & 44.6\,{\scriptsize$\pm$6} & 47.9\,{\scriptsize$\pm$6} & 51.7\,{\scriptsize$\pm$7} & 65.0\,{\scriptsize$\pm$8} & 78.1\,{\scriptsize$\pm$7} & 85.7\,{\scriptsize$\pm$5} & 91.8\,{\scriptsize$\pm$4} & 95.0\,{\scriptsize$\pm$3} \\
+ & 3D & 45.1\,{\scriptsize$\pm$7} & 49.5\,{\scriptsize$\pm$7} & 52.7\,{\scriptsize$\pm$7} & 56.8\,{\scriptsize$\pm$8} & 74.1\,{\scriptsize$\pm$7} & 88.5\,{\scriptsize$\pm$6} & 97.6\,{\scriptsize$\pm$2} & 98.8\,{\scriptsize$\pm$1} & 99.6\,{\scriptsize$\pm$1} \\
+\bottomrule
+\end{tabular}
+\end{table*}

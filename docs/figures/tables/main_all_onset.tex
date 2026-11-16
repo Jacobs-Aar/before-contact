@@ -7,17 +7,17 @@
 \toprule
 Sensors & Input & 10\% & 20\% & 30\% & 40\% & 50\% & 60\% & 70\% & 80\% & 90\% \\
 \midrule
-one RGB camera & estimated 2D keypoints & 41.5\,{\scriptsize$\pm$5} & 47.9\,{\scriptsize$\pm$5} & 56.0\,{\scriptsize$\pm$5} & 62.0\,{\scriptsize$\pm$5} & 69.1\,{\scriptsize$\pm$5} & 77.5\,{\scriptsize$\pm$4} & 81.8\,{\scriptsize$\pm$4} & 86.6\,{\scriptsize$\pm$4} & 90.2\,{\scriptsize$\pm$3} \\
- & 2D + learned 3D lift (combined) & 45.1\,{\scriptsize$\pm$5} & 49.3\,{\scriptsize$\pm$6} & 55.4\,{\scriptsize$\pm$6} & 63.1\,{\scriptsize$\pm$5} & 72.5\,{\scriptsize$\pm$5} & 81.4\,{\scriptsize$\pm$4} & 85.2\,{\scriptsize$\pm$4} & 88.7\,{\scriptsize$\pm$3} & 91.0\,{\scriptsize$\pm$3} \\
+one RGB camera & estimated 2D keypoints & 41.3\,{\scriptsize$\pm$5} & 46.0\,{\scriptsize$\pm$5} & 54.0\,{\scriptsize$\pm$5} & 60.8\,{\scriptsize$\pm$5} & 68.5\,{\scriptsize$\pm$5} & 77.5\,{\scriptsize$\pm$4} & 82.0\,{\scriptsize$\pm$4} & 86.1\,{\scriptsize$\pm$4} & 90.9\,{\scriptsize$\pm$3} \\
+ & 2D + learned 3D lift (combined) & 45.5\,{\scriptsize$\pm$5} & 50.2\,{\scriptsize$\pm$6} & 55.1\,{\scriptsize$\pm$6} & 63.6\,{\scriptsize$\pm$5} & 73.1\,{\scriptsize$\pm$5} & 81.3\,{\scriptsize$\pm$4} & 85.4\,{\scriptsize$\pm$4} & 89.1\,{\scriptsize$\pm$3} & 93.2\,{\scriptsize$\pm$2} \\
 \midrule
-one RGB-D camera & keypoints lifted with the depth image & 41.3\,{\scriptsize$\pm$5} & 47.7\,{\scriptsize$\pm$5} & 53.6\,{\scriptsize$\pm$5} & 60.4\,{\scriptsize$\pm$5} & 69.3\,{\scriptsize$\pm$5} & 77.2\,{\scriptsize$\pm$5} & 87.5\,{\scriptsize$\pm$3} & 91.6\,{\scriptsize$\pm$3} & 95.4\,{\scriptsize$\pm$2} \\
- & depth lift + 2D + learned lift (combined) & 46.1\,{\scriptsize$\pm$5} & 51.8\,{\scriptsize$\pm$6} & 56.8\,{\scriptsize$\pm$6} & 64.5\,{\scriptsize$\pm$5} & 74.3\,{\scriptsize$\pm$5} & 83.0\,{\scriptsize$\pm$4} & 87.7\,{\scriptsize$\pm$4} & 91.0\,{\scriptsize$\pm$3} & 93.7\,{\scriptsize$\pm$3} \\
+one RGB-D camera & keypoints lifted with the depth image & 45.5\,{\scriptsize$\pm$5} & 48.7\,{\scriptsize$\pm$5} & 54.9\,{\scriptsize$\pm$5} & 61.7\,{\scriptsize$\pm$5} & 70.1\,{\scriptsize$\pm$5} & 77.2\,{\scriptsize$\pm$5} & 87.3\,{\scriptsize$\pm$3} & 92.7\,{\scriptsize$\pm$3} & 95.6\,{\scriptsize$\pm$2} \\
+ & depth lift + 2D + learned lift (combined) & 45.5\,{\scriptsize$\pm$6} & 50.5\,{\scriptsize$\pm$6} & 56.3\,{\scriptsize$\pm$6} & 65.5\,{\scriptsize$\pm$6} & 73.6\,{\scriptsize$\pm$5} & 83.8\,{\scriptsize$\pm$4} & 88.3\,{\scriptsize$\pm$3} & 92.0\,{\scriptsize$\pm$3} & 95.8\,{\scriptsize$\pm$2} \\
 \midrule
-two RGB cameras & triangulated 3D keypoints & 40.1\,{\scriptsize$\pm$7} & 47.7\,{\scriptsize$\pm$7} & 55.3\,{\scriptsize$\pm$7} & 64.5\,{\scriptsize$\pm$6} & 77.9\,{\scriptsize$\pm$6} & 86.2\,{\scriptsize$\pm$5} & 93.1\,{\scriptsize$\pm$3} & 96.5\,{\scriptsize$\pm$2} & 97.7\,{\scriptsize$\pm$2} \\
- & triangulated 3D + both cameras' 2D (combined) & 44.2\,{\scriptsize$\pm$7} & 55.8\,{\scriptsize$\pm$7} & 61.4\,{\scriptsize$\pm$7} & 68.0\,{\scriptsize$\pm$6} & 79.1\,{\scriptsize$\pm$6} & 86.9\,{\scriptsize$\pm$4} & 93.0\,{\scriptsize$\pm$3} & 96.2\,{\scriptsize$\pm$3} & 97.5\,{\scriptsize$\pm$2} \\
+two RGB cameras & triangulated 3D keypoints & 43.4\,{\scriptsize$\pm$6} & 53.1\,{\scriptsize$\pm$7} & 59.9\,{\scriptsize$\pm$7} & 68.2\,{\scriptsize$\pm$6} & 78.0\,{\scriptsize$\pm$6} & 85.8\,{\scriptsize$\pm$5} & 95.5\,{\scriptsize$\pm$3} & 97.9\,{\scriptsize$\pm$2} & 98.8\,{\scriptsize$\pm$1} \\
+ & triangulated 3D + both cameras' 2D (combined) & 46.8\,{\scriptsize$\pm$7} & 55.0\,{\scriptsize$\pm$7} & 62.3\,{\scriptsize$\pm$6} & 73.3\,{\scriptsize$\pm$6} & 80.3\,{\scriptsize$\pm$5} & 89.7\,{\scriptsize$\pm$4} & 95.3\,{\scriptsize$\pm$3} & 97.9\,{\scriptsize$\pm$2} & 99.2\,{\scriptsize$\pm$1} \\
 \midrule
-dataset hand (ceiling) & 2D & 36.5\,{\scriptsize$\pm$4} & 42.1\,{\scriptsize$\pm$4} & 48.2\,{\scriptsize$\pm$5} & 55.0\,{\scriptsize$\pm$5} & 65.4\,{\scriptsize$\pm$5} & 77.9\,{\scriptsize$\pm$4} & 88.9\,{\scriptsize$\pm$3} & 93.4\,{\scriptsize$\pm$3} & 95.0\,{\scriptsize$\pm$2} \\
- & 3D & 42.4\,{\scriptsize$\pm$5} & 50.5\,{\scriptsize$\pm$5} & 55.7\,{\scriptsize$\pm$5} & 65.3\,{\scriptsize$\pm$5} & 79.8\,{\scriptsize$\pm$5} & 90.5\,{\scriptsize$\pm$4} & 97.2\,{\scriptsize$\pm$2} & 97.8\,{\scriptsize$\pm$2} & 98.3\,{\scriptsize$\pm$2} \\
+dataset hand (ceiling) & 2D & 36.4\,{\scriptsize$\pm$4} & 42.6\,{\scriptsize$\pm$4} & 48.4\,{\scriptsize$\pm$5} & 56.4\,{\scriptsize$\pm$5} & 68.9\,{\scriptsize$\pm$5} & 78.6\,{\scriptsize$\pm$4} & 87.3\,{\scriptsize$\pm$3} & 93.0\,{\scriptsize$\pm$3} & 95.1\,{\scriptsize$\pm$2} \\
+ & 3D & 43.6\,{\scriptsize$\pm$5} & 49.8\,{\scriptsize$\pm$5} & 54.0\,{\scriptsize$\pm$5} & 65.4\,{\scriptsize$\pm$6} & 80.0\,{\scriptsize$\pm$5} & 91.5\,{\scriptsize$\pm$4} & 97.9\,{\scriptsize$\pm$2} & 98.6\,{\scriptsize$\pm$1} & 99.5\,{\scriptsize$\pm$1} \\
 \bottomrule
 \end{tabular}
 \end{table*}

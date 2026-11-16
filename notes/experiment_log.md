@@ -823,3 +823,84 @@ shows the two ends of a dial: leaving some distractors in place keeps a small pr
 advantage early, redrawing all of them gives a small anti-layout one. A setting in between (redraw
 with some probability) is the obvious next step if the team wants the early gap closer to zero; it
 would have to be chosen on the development folds.
+
+### Headline remedy changed to the layout model in the loss (15 Nov, evening)
+
+Decision by the team lead: the main tables and figures use the *layout model in the loss*, with
+resampled distractors reported beside it. Reason: the aim is a model that can be applied to scenes
+without DexYCB's layout habits; this remedy discounts exactly what a layout-only model can predict
+and leaves the recorded scenes unchanged. The evidence to show is the same model scored on
+predictable, hard and all samples.
+
+No retraining was needed: the final run had trained every input with every remedy and five seeds.
+`evalkit.HEADLINE` now selects the remedy for tables, figures and examples; the frame-rate study
+was rerun with it.
+
+What the per-group comparison shows for the final rows (unseen subjects, onset axis, predictable
+minus hard, points, 95% interval over recordings):
+
+| row | 10% | 20% | 30% | 40% | 50% | 60% |
+|---|---|---|---|---|---|---|
+| one RGB camera (2D + lift) | +16 [+5, +26] | +11 [+1, +23] | +11 [-1, +22] | +3 [-7, +14] | +1 [-9, +10] | +3 [-5, +11] |
+| one RGB-D camera (combined) | +21 [+10, +31] | +12 [+1, +23] | +8 [-3, +20] | 0 [-11, +11] | -2 [-12, +8] | -1 [-8, +7] |
+| two RGB cameras (tri + 2D) | +14 [0, +27] | +7 [-7, +21] | +3 [-10, +16] | -5 [-17, +7] | -9 [-19, +1] | -2 [-10, +5] |
+| no remedy, 2D input | +34 | +26 | +21 | +17 | +13 | +13 |
+
+Reading. From 30-40% of the reach the gap is not distinguishable from zero. In the first 10-20% a
+gap remains, about half of the no-remedy gap. It cannot be told from these data whether that is
+learned layout or samples that are easy for both reasons (target nearest the resting hand). The
+single 3D inputs overshoot mid-reach (triangulated: -14 [-25, -3] at 50%). Wording to use: reduced
+at the start, not detectable from about a third of the reach; not "free of bias".
+
+### History study: recurrent model against fixed sets of frames (15 Nov, evening)
+
+Question from the team: would the model do better if at 20% of the reach it were given the frames
+from the start of the movement up to 20%, at 50% the frames up to 50%, and so on, either as a
+fixed set of frames or through a recurrent model?
+
+The model in use already does the recurrent version of this. It is a GRU that starts at the first
+recorded frame and reads every frame up to the current one, so each prediction rests on the whole
+history. (It starts at the first recorded frame, which is at or before the start of the movement;
+motion onset is only known in hindsight, so a live system could not start there.) The study
+therefore compares it with three models that get a fixed set of frames in place of the recurrent
+state, each trained with the layout model in the loss (`experiments/g27_history.py`; development
+folds, 2 seeds, recording axis, hard samples):
+
+| input | model | hard: 20% | 30% | 40% | 50% | 60% | 70% | 90% |
+|---|---|---|---|---|---|---|---|---|
+| one RGB camera, 2D | recurrent, every frame so far (in use) | 41 | 46 | 52 | 61 | 70 | 78 | 93 |
+| one RGB camera, 2D | fixed: 8 frames spread from the first frame to now | 40 | 41 | 47 | 57 | 68 | 78 | 93 |
+| one RGB camera, 2D | fixed: the last 8 frames (0.27 s) | 40 | 42 | 47 | 58 | 69 | 81 | 94 |
+| one RGB camera, 2D | fixed: the current frame only | 38 | 42 | 48 | 61 | 72 | 85 | 93 |
+| one RGB camera, learned lift | recurrent, every frame so far (in use) | 37 | 42 | 50 | 62 | 72 | 82 | 92 |
+| one RGB camera, learned lift | fixed: 8 frames spread from the first frame to now | 36 | 41 | 47 | 59 | 72 | 82 | 92 |
+| one RGB camera, learned lift | fixed: the last 8 frames (0.27 s) | 37 | 42 | 48 | 61 | 73 | 84 | 94 |
+| one RGB camera, learned lift | fixed: the current frame only | 39 | 44 | 49 | 62 | 74 | 85 | 94 |
+| one RGB-D camera, depth lift | recurrent, every frame so far (in use) | 42 | 48 | 53 | 62 | 73 | 85 | 96 |
+| one RGB-D camera, depth lift | fixed: 8 frames spread from the first frame to now | 44 | 49 | 52 | 64 | 75 | 86 | 97 |
+| one RGB-D camera, depth lift | fixed: the last 8 frames (0.27 s) | 42 | 48 | 53 | 64 | 77 | 87 | 98 |
+| one RGB-D camera, depth lift | fixed: the current frame only | 41 | 46 | 53 | 63 | 76 | 88 | 98 |
+| two RGB cameras, triangulated | recurrent, every frame so far (in use) | 40 | 45 | 49 | 63 | 77 | 88 | 96 |
+| two RGB cameras, triangulated | fixed: 8 frames spread from the first frame to now | 39 | 44 | 49 | 63 | 79 | 90 | 96 |
+| two RGB cameras, triangulated | fixed: the last 8 frames (0.27 s) | 41 | 44 | 50 | 65 | 78 | 90 | 96 |
+| two RGB cameras, triangulated | fixed: the current frame only | 38 | 44 | 53 | 67 | 77 | 88 | 96 |
+
+Reading.
+
+- **The fixed set of frames spread over the whole history does not beat the recurrent model.** It
+  is equal for the three 3D inputs (within 3 points) and 4 to 5 points lower for the 2D input at
+  30-50% of the reach.
+- **How the history is supplied matters little.** All four variants are within about 4 points of
+  each other for the 3D inputs, which is the size of the seed-to-seed spread plus fold noise. Even
+  the model that sees one frame at a time is level, and 3 to 7 points higher at 70% for the two
+  one-RGB-camera inputs.
+- **Why:** the per-frame features already summarise the past. Each frame carries the hand's
+  velocity over the last 1, 2, 4 and 8 frames and its displacement since it was first seen, both
+  expressed relative to every candidate object. With those in the input, extra memory in the model
+  adds little.
+- **Decision:** keep the recurrent model. Early in the reach it is equal-best within noise for every input, where
+  the project's targets are, and it is the only variant that helps the 2D input there. The late
+  advantage of the one-frame model for the one-RGB-camera inputs is noted as a possible follow-up (a combination
+  of the two), not adopted without a test-set-free reason.
+
+Figures: `journey_history_hard`, `journey_history_all`.

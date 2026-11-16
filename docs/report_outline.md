@@ -20,7 +20,7 @@ Suggested length for an 8-page two-column report is given per section.
 - Task in one sentence; why it matters in one sentence.
 - The three things we found: (1) the layout shortcut and the evaluation that exposes it, (2) depth
   is what buys early prediction, (3) headline numbers.
-- Give two numbers only: two RGB cameras, hard samples, 30% and 50% of the reach (64%, 84%), and
+- Give two numbers only: two RGB cameras, hard samples, 30% and 50% of the reach (61%, 84%), and
   say "unseen subjects".
 
 ## 1. Introduction (0.75 page)
@@ -92,9 +92,19 @@ the evaluation look the way they do.
   test). **Figure or table:** `final_hand_position_error`.
 - 5.3 Features: list the groups and say why absolute position is excluded.
 - 5.4 Streaming model: per-candidate encoder, GRU, interaction over candidates, two sides with
-  shared weights, per-frame loss, auxiliary side loss. Causality check.
-- 5.5 Bias remedies: the four schemes. **Figure:** `diagram_resampling`. State the assumption
-  behind resampling (the reach does not depend on where the other objects are).
+  shared weights, per-frame loss, auxiliary side loss. Causality check. Say explicitly that the
+  recurrent model reads every frame from the first recorded one to the current one, so a
+  prediction at 20% of the reach rests on the whole history up to 20%.
+- 5.5 Removing the layout shortcut: **the layout model in the loss** (the remedy of all main
+  results). **Figure:** `diagram_layout_in_loss`. Explain it in four steps: (1) train a model on
+  object positions only and freeze it; (2) while training the main model, add the layout model's
+  log-probabilities to its scores before the loss; (3) the main model is therefore only rewarded
+  for what the layout cannot explain; (4) at test time the layout model is removed and the main
+  model runs alone. State that the layout scores are out-of-fold. Why this one: the aim is a
+  model that can be used on scenes without DexYCB's layout habits, and this remedy discounts
+  exactly what the layout gives away while leaving the recorded scenes untouched.
+  Then one short paragraph on the alternatives trained for comparison (inverse-layout weights;
+  resampled distractors, `diagram_resampling` in the appendix).
 - 5.6 Combination of inputs within a set-up.
 
 ## 6. Experimental protocol (0.3 page)
@@ -115,25 +125,33 @@ Order the subsections by the three questions from the introduction.
 - One sentence on all samples (`final_headline_all_onset`, table `main_all_onset.tex` in the
   appendix).
 
-**7.2 Is the model reading the person?**
-- **Figure:** `bias_predictable_vs_hard_grid` (or its first and last columns only if space is
-  short). **Figure:** `bias_gap_summary`.
-- Text: gap without a remedy; gap with each remedy; resampling against the layout model in the
-  loss (paired differences from `final_results.md` section 4); what remains early for the 3D
-  inputs. Be explicit that the bias is reduced to within the noise, not proven zero.
+**7.2 Did the model learn the layout?**
+- **Figure:** `final_predictable_vs_hard` (the main evidence: the same final models on
+  predictable, hard and all samples). **Table:** `main_predictable_onset.tex` next to
+  `main_hard_onset.tex`, or the gap rows of `final_results.md` section 3.
+- **Figure:** `bias_gap_summary` or `bias_predictable_vs_hard_grid` for the comparison of remedies.
+- Text: the logic of the test (a model that learned the shortcut scores higher where the layout
+  points at the target); gap with no remedy (+25 to +34 at 10% of the reach); gap with the layout
+  model in the loss (not detectable from about a third of the reach on; +14 to +21 at 10%); the
+  mid-reach overshoot for the 3D inputs; the two possible readings of the early gap. Then the
+  comparison with resampled distractors (paired differences, `final_results.md` section 4): not
+  reliably different.
+- Be explicit: the shortcut is reduced, and undetectable after the first third; it is not proven
+  absent, and transfer to another dataset was not tested.
 
 **7.3 What limits early prediction?**
 - Depth: `final_estimated_vs_annotation` (estimated 2D equals annotated 2D; the gap is 2D vs 3D)
   with `final_hand_position_error`.
 - Data: `journey_learning_curve`.
 - Frame rate: `final_frame_rate`.
+- History: `journey_history_hard` (recurrent model against fixed sets of frames).
 
 **7.4 When is the target known in real time?**
 - `time_before_contact_hard` (seconds before contact) and `time_decided_for_good`.
 - Before the hand moves: `time_before_motion_all`, with the caveat about sample counts.
 
 **7.5 Qualitative examples**
-- One success and one failure storyboard from `figures/qualitative/` ("early_hard" and "missed").
+- One success and one failure storyboard from `figures/qualitative/` ("early_hard" and "late": with the final models no test reach of this camera is still wrong at the last frame for the two-camera model, so the failure case is a prediction that settles late).
 
 ## 8. What did not work (0.4 page)
 
@@ -159,7 +177,8 @@ Restate the one-sentence message with the three numbers (30%, 50%, and seconds b
 - `main_hard_recording.tex` (recording axis) and `final_axis_comparison`.
 - `bias_remedies.tex` (all inputs, all remedies).
 - `final_seen_vs_unseen`, `final_breakdowns`, `final_confidence`, `data_motion_onset`.
-- `journey_generations`, `journey_development_studies`, `journey_resampling_pool`.
+- `journey_generations`, `journey_development_studies`, `journey_resampling_pool`, `journey_history_all`,
+  `diagram_resampling`.
 - Hyper-parameters (from the "Configuration" block of `final_results.md`).
 - Statement of who did what, and the disclosure of tools used.
 
@@ -171,5 +190,7 @@ Restate the one-sentence message with the three numbers (30%, 50%, and seconds b
 - [ ] Every plot says which subjects, which samples (hard / all) and which axis.
 - [ ] "Hard samples" and "reach completion from motion onset" are defined before first use.
 - [ ] Ceiling rows are never described as our system.
-- [ ] The claim about bias is "reduced to within the noise", not "eliminated".
+- [ ] The claim about bias is "reduced; not detectable after the first third of the reach", not
+      "eliminated" or "free of bias".
+- [ ] The layout model in the loss is explained before the first results table that uses it.
 - [ ] Citations checked against the actual papers.

@@ -88,7 +88,7 @@ class Final:
         self.rows = {(r["split"], r["method"], r["id"]): r for r in d["rows"]}
         self._ctx, self._p = {}, {}
 
-    def row(self, rid: str, method: str = "resample", split: str = "test") -> dict:
+    def row(self, rid: str, method: str = ek.HEADLINE, split: str = "test") -> dict:
         return self.rows[(split, method, rid)]
 
     def ctx(self, split: str = "test") -> ek.Context:
@@ -96,7 +96,7 @@ class Final:
             self._ctx[split] = ek.Context(split)
         return self._ctx[split]
 
-    def probs(self, method: str = "resample", split: str = "test") -> dict:
+    def probs(self, method: str = ek.HEADLINE, split: str = "test") -> dict:
         """{row id: (probabilities [seeds, M, T, 5], level)}"""
         if (method, split) not in self._p:
             ctx = self.ctx(split)
@@ -135,8 +135,27 @@ def fig_headline(F: Final) -> None:
             save(fig, f"final_headline_{group}_{axis}",
                  f"Main result. Top-1 accuracy over the candidate objects against reach completion ({'from motion onset' if axis == 'onset' else 'from the first recorded frame'}), "
                  f"unseen subjects, {group} samples ({n[0]} camera samples / {n[1]} recordings). Lines: mean of {len(F.meta['seeds'])} seeds; bands: 95% interval from resampling recordings. "
-                 "Bias remedy: resampled distractors." + (" Stars: the targets set at the start of the project." if group == "hard" else ""),
+                 "Bias remedy: layout model in the loss." + (" Stars: the targets set at the start of the project." if group == "hard" else ""),
                  f"results/{F.gen}/summary.json")
+
+
+def fig_predictable_vs_hard(F: Final) -> None:
+    """The test of whether the model learned the layout: the same model on predictable, hard and all samples."""
+    fig, axes = plt.subplots(1, 3, figsize=(11.8, 3.9), sharey=True)
+    for ax, rid in zip(axes, HEAD):
+        r = F.row(rid); c = SENSOR[r["sensor"]]; o = r["onset"]
+        line(ax, o["hard"]["mean"], c, f"hard samples ({r['n']['hard']})", o["hard"]["lo"], o["hard"]["hi"])
+        line(ax, o["predictable"]["mean"], c, f"predictable samples ({r['n']['predictable']})", o["predictable"]["lo"], o["predictable"]["hi"], linestyle=(0, (4, 2)), alpha=0.8)
+        line(ax, o["all"]["mean"], INK, "all samples", marker=None, linewidth=1.2)
+        n = F.row(rid.replace("rgb_2d_lift", "rgb_2d").replace("rgbd_all", "rgbd_depth").replace("two_tri_2d", "two_tri"), "none")["onset"]
+        line(ax, n["predictable"]["mean"], GREY, "predictable samples, same input trained with no remedy", marker=None, linewidth=1.3, linestyle=(0, (1, 2)))
+        chance_line(ax, F.chance(level=r["level"]))
+        style(ax, "Reach completed (%), from motion onset", "Accuracy (%)" if ax is axes[0] else None, ylim=(15, 102)); ax.set_title(f"{r['sensor']}\n{r['label']}", fontsize=8.5); ax.set_xticks(X[::2])
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), fontsize=7)
+    save(fig, "final_predictable_vs_hard", "Did the model learn the table layout? Each panel scores one final model (trained with the layout model in the loss, run on its own at test time) on the samples where "
+         "the layout points at the target (predictable, dashed), where it points elsewhere (hard, solid) and on all samples (black). Bands: 95% interval over recordings. A model that reads the person scores alike on both groups. "
+         "The grey dotted line is what a model trained with no remedy scores on predictable samples. The two groups agree from about 30% of the reach; in the first tenth a difference remains.",
+         f"results/{F.gen}/summary.json")
 
 
 def fig_all_rows(F: Final) -> None:
@@ -332,8 +351,8 @@ def fig_premotion(F: Final) -> None:
         style(ax, None); ax.set_title(f"Before and after the hand starts to move (unseen subjects, {group} samples)"); fig.legend(loc="lower center", bbox_to_anchor=(0.5, -0.13), ncol=2, fontsize=7.5)
         style(an, "Time relative to motion onset (s)", "camera samples\nwith a frame", ylim=None)
         save(fig, f"time_before_motion_{group}", f"Is there anything to read before the hand moves? Accuracy at fixed times relative to motion onset (unseen subjects, {group} samples, "
-             "bias remedy: resampled distractors). Lower panel: number of camera samples that have a recorded frame at that time; three quarters of the recordings start with the hand already moving, "
-             "so the part before onset rests on few samples and points with fewer than 25 are omitted.", f"results/{F.gen}/probs_*_resample.npz")
+             "bias remedy: layout model in the loss). Lower panel: number of camera samples that have a recorded frame at that time; three quarters of the recordings start with the hand already moving, "
+             "so the part before onset rests on few samples and points with fewer than 25 are omitted.", f"results/{F.gen}/probs_*_{ek.HEADLINE}.npz")
         with open(OUT / "tables" / f"before_motion_{group}.csv", "w", newline="") as f:
             w = csv.writer(f); w.writerow(["seconds_from_onset"] + [f"{s} accuracy" for s, _, _ in rows_out] + [f"{s} n" for s, _, _ in rows_out])
             for i, k in enumerate(ks):
@@ -360,7 +379,7 @@ def fig_time_to_contact(F: Final) -> None:
         style(ax, "Time before contact (s)"); ax.set_title(f"How long before contact is the target known? (unseen subjects, {group} samples)")
         ax.legend(loc="upper left", fontsize=7.5)
         save(fig, f"time_before_contact_{group}", f"Accuracy against time remaining until contact, counting only frames after motion onset (unseen subjects, {group} samples). "
-             "Points resting on fewer than 15 samples are omitted. The median reach lasts about 0.7 s from onset to contact.", f"results/{F.gen}/probs_*_resample.npz")
+             "Points resting on fewer than 15 samples are omitted. The median reach lasts about 0.7 s from onset to contact.", f"results/{F.gen}/probs_*_{ek.HEADLINE}.npz")
 
 
 def fig_settled(F: Final) -> None:
@@ -383,7 +402,7 @@ def fig_settled(F: Final) -> None:
         style(ax, "Reach completed (%), from motion onset", "Recordings decided for good (%)" if ax is axes[0] else None)
         ax.set_title(f"{group.capitalize()} samples"); ax.legend(loc="upper left")
     save(fig, "time_decided_for_good", "Share of reaches for which the prediction is correct and never changes again, against reach completion (seeds combined into one model; unseen subjects). "
-         "This is stricter than accuracy at a moment: a model that flickers between objects is not counted until it settles. Reaches still wrong at the last frame before contact never count, so the curve ends below 100%.", f"results/{F.gen}/probs_*_resample.npz")
+         "This is stricter than accuracy at a moment: a model that flickers between objects is not counted until it settles. Reaches still wrong at the last frame before contact never count, so the curve ends below 100%.", f"results/{F.gen}/probs_*_{ek.HEADLINE}.npz")
 
 
 def fig_onset_stats(F: Final) -> None:
@@ -439,7 +458,7 @@ def fig_breakdowns(F: Final) -> None:
     ax.grid(axis="x", color=GRID, linewidth=0.8); ax.set_axisbelow(True); ax.set_xlim(0, 100)
     ax.set_xlabel("Accuracy (%) at 50% of the reach"); ax.set_title("By target object, one RGB-D camera (n in brackets)")
     save(fig, "final_breakdowns", "Accuracy at half-reach broken down by the number of candidate objects (left) and by which object is the target (right, one RGB-D camera). "
-         "Unseen subjects, all samples; per-object counts are small.", f"results/{F.gen}/probs_*_resample.npz")
+         "Unseen subjects, all samples; per-object counts are small.", f"results/{F.gen}/probs_*_{ek.HEADLINE}.npz")
 
 
 def fig_calibration(F: Final) -> None:
@@ -466,7 +485,7 @@ def fig_calibration(F: Final) -> None:
     style(axes[0], "Model's confidence in its top choice (%)", "How often that choice is right (%)"); axes[0].set_title("Is the confidence trustworthy?"); axes[0].legend(loc="upper left")
     style(axes[1], "Reach completed (%), from motion onset", "Mean confidence in the top choice (%)"); axes[1].set_title("Confidence grows as the reach unfolds"); axes[1].set_xticks(X)
     save(fig, "final_confidence", "Left: reliability of the predicted probability (all nine reach completions pooled, unseen subjects, seeds combined). Right: mean confidence against reach completion. "
-         "Combined rows multiply their members' probabilities and are renormalised.", f"results/{F.gen}/probs_*_resample.npz")
+         "Combined rows multiply their members' probabilities and are renormalised.", f"results/{F.gen}/probs_*_{ek.HEADLINE}.npz")
 
 
 # ============================================================================ how we got here
@@ -498,7 +517,7 @@ def fig_journey(F: Final) -> None:
     v1 = [float(r["acc_mean"]) for r in rows if r["split"] == "test" and r["method"] == "arm+hand" and r["num_frames"] == "8" and r["subset"] == "hard"]
     gens = {g: json.loads(Path(f"notes/results/{g}/summary.json").read_text()) for g in ("g2", "g4", "g5")}
     pick = lambda d, label: next(r for r in d if r["split"] == "test" and r["label"] == label)["recording"]["hard"]
-    stages = ["first\nversion", "streaming model,\nestimated pose,\nbias remedy", "+ sturdier\ndepth lift", "+ augmentation\nstack", "final: 5 seeds,\nresampled\ndistractors"]
+    stages = ["first\nversion", "streaming model,\nestimated pose,\nbias remedy", "+ sturdier\ndepth lift", "+ augmentation\nstack", "final: 5 seeds,\nall remedies\ncompared"]
     series = {"one RGB camera": ("2D + learned 3D lift (combined)", "rgb_2d_lift"), "one RGB-D camera": ("depth lift + 2D + learned lift (combined)", "rgbd_all"),
               "two RGB cameras": ("triangulated 3D + both cameras' 2D (combined)", "two_tri_2d")}
     fig, axes = plt.subplots(1, 2, figsize=(11.6, 4.2), sharey=True)
@@ -606,6 +625,29 @@ def fig_pose_error(F: Final) -> None:
          "Solid: median; pale: 90th percentile. The order matches the order of the accuracy curves: depth is what the single RGB camera lacks.", f"results/{F.gen}/pose_error.json")
 
 
+def fig_history() -> None:
+    """Recurrent model against fixed sets of frames (experiments/g27_history.py)."""
+    log = [r for r in dev_log() if r["name"].startswith("history | ")]
+    if not log:
+        return
+    inputs = (("rgb2d", "one RGB camera, 2D", BLUE), ("lift3d", "one RGB camera, learned lift", BLUE), ("depth3d", "one RGB-D camera, depth lift", GREEN), ("tri3d", "two RGB cameras, triangulated", ORANGE))
+    variants = (("recurrent", "recurrent: every frame so far (model in use)", "-", 2.2, 1.0), ("static, 8 frames from the start", "fixed: 8 frames spread from the first frame to now", (0, (5, 2)), 1.6, 0.85),
+                ("static, last 8 frames", "fixed: the last 8 frames (0.27 s)", (0, (2, 2)), 1.6, 0.7), ("current frame only", "fixed: the current frame only", (0, (1, 3)), 1.6, 0.55))
+    for group in ("hard", "all"):
+        fig, axes = plt.subplots(1, 4, figsize=(13.2, 3.7), sharey=True)
+        for ax, (key, title, c) in zip(axes, inputs):
+            for v, lab, ls, lw, al in variants:
+                rs = [r for r in log if r["name"] == f"history | {key} | {v}"]
+                if rs:
+                    line(ax, rs[-1][group], c, lab, linestyle=ls, linewidth=lw, alpha=al, marker="o" if v == "recurrent" else None)
+            style(ax, "Reach completed (%), recording axis", "Accuracy (%)" if ax is axes[0] else None, ylim=(15, 102)); ax.set_title(title, fontsize=9); ax.set_xticks(X[::2])
+        h, l = axes[0].get_legend_handles_labels()
+        fig.legend(h, l, loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.1), fontsize=8)
+        save(fig, f"journey_history_{group}", f"How much of the past the model needs ({group} samples, development folds, 2 seeds, layout model in the loss). The recurrent model reads every frame from the first one to the "
+             "current one. It is compared with models given a fixed set of frames: 8 spread over the whole history, the last 8, or only the current one. Per-frame features already include velocities over the last 1-8 frames "
+             "and the displacement since the hand was first seen.", "results/dev/log.jsonl (experiments/g27_history.py)")
+
+
 # ============================================================================ diagrams
 def box(ax, x, y, w, h, text, color=GRID, ink=INK, size=8):
     ax.add_patch(matplotlib.patches.FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.02,rounding_size=0.08", facecolor=color, edgecolor="none"))
@@ -659,8 +701,24 @@ def fig_diagrams() -> None:
     table(3.65, "same reach, epoch 1", [(1.35, 0.5), (1.1, 0.75 + 0.45), (1.9, 0.45)], 0, "other objects moved to usual target spots")
     table(7.0, "same reach, epoch 2", [(1.35, 0.5), (0.7, 0.45), (1.6, 1.05)], 0, "a new draw every epoch")
     arrow(ax, 3.05, 1.42, 3.6, 1.42); arrow(ax, 6.4, 1.42, 6.95, 1.42)
-    save(fig, "diagram_resampling", "The bias remedy used for the main results. In every training sample the reach and its target stay as recorded, and the other objects are moved to positions "
+    save(fig, "diagram_resampling", "The alternative bias remedy (resampled distractors), reported next to the main one. In every training sample the reach and its target stay as recorded, and the other objects are moved to positions "
          "drawn from where targets sit. Position then carries no information about which object is the target, so the model has to read the person.", "drawn by experiments/figures.py")
+
+
+    fig, ax = plt.subplots(figsize=(10.4, 3.6)); ax.set_xlim(0, 10.4); ax.set_ylim(0, 3.6); ax.axis("off")
+    pale_p, pale_g = "#e9e2f6", "#f1f0ea"
+    ax.text(0.1, 3.38, "Training", fontsize=9.5, fontweight="bold", color=INK); ax.text(0.1, 1.08, "Test", fontsize=9.5, fontweight="bold", color=INK)
+    box(ax, 0.1, 2.45, 1.9, 0.7, "person keypoints\n+ object positions", "#dbe8f8"); box(ax, 2.5, 2.45, 2.0, 0.7, "main model\n(being trained)", "#dbe8f8")
+    box(ax, 0.1, 1.45, 1.9, 0.7, "object positions only", pale_g); box(ax, 2.5, 1.45, 2.0, 0.7, "layout model\n(trained first, frozen)", pale_p)
+    box(ax, 5.1, 1.95, 1.5, 0.7, "add the two\nsets of scores", pale_g); box(ax, 7.2, 1.95, 1.4, 0.7, "loss against\nthe true target", pale_g)
+    box(ax, 9.0, 1.95, 1.3, 0.7, "update the\nmain model\nonly", "#dbe8f8")
+    arrow(ax, 2.0, 2.8, 2.5, 2.8); arrow(ax, 2.0, 1.8, 2.5, 1.8); arrow(ax, 4.5, 2.8, 5.1, 2.4); arrow(ax, 4.5, 1.8, 5.1, 2.2); arrow(ax, 6.6, 2.3, 7.2, 2.3); arrow(ax, 8.6, 2.3, 9.0, 2.3)
+    ax.text(5.85, 1.62, "what the layout already explains\nearns the main model nothing", ha="center", va="top", fontsize=7.5, color=MUTED)
+    box(ax, 0.1, 0.15, 1.9, 0.7, "person keypoints\n+ object positions", "#dbe8f8"); box(ax, 2.5, 0.15, 2.0, 0.7, "main model alone", "#dbe8f8"); box(ax, 5.1, 0.15, 2.4, 0.7, "probability over the objects\nat every frame", pale_g)
+    arrow(ax, 2.0, 0.5, 2.5, 0.5); arrow(ax, 4.5, 0.5, 5.1, 0.5)
+    ax.text(7.7, 0.5, "the layout model is not used", fontsize=7.5, color=MUTED, va="center")
+    save(fig, "diagram_layout_in_loss", "The bias remedy used for the main results. A model that sees only the object layout is trained first and frozen. While the main model trains, the layout model's "
+         "log-probabilities are added to its scores before the loss, so the main model is only rewarded for what the layout cannot explain: the person. At test time the main model runs alone.", "drawn by experiments/figures.py")
 
 
 def write_index(gen: str) -> None:
@@ -677,12 +735,18 @@ def write_index(gen: str) -> None:
 def main(gen: str) -> None:
     F = Final(gen)
     (OUT / "tables").mkdir(parents=True, exist_ok=True)
-    for f in (fig_headline, fig_targets, fig_all_rows, fig_axis_and_split, fig_ceiling, fig_bias, fig_layout_positions, fig_premotion, fig_time_to_contact,
+    for f in (fig_headline, fig_predictable_vs_hard, fig_targets, fig_all_rows, fig_axis_and_split, fig_ceiling, fig_bias, fig_layout_positions, fig_premotion, fig_time_to_contact,
               fig_settled, fig_onset_stats, fig_breakdowns, fig_calibration, fig_frame_rate, fig_pose_error, fig_journey):
         f(F)
-    fig_v1(); fig_dev_studies(); fig_diagrams()
+    fig_v1(); fig_dev_studies(); fig_history(); fig_diagrams()
     write_index(gen)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    if len(sys.argv) > 2:          # rebuild selected figures only: figures.py <generation> fig_history fig_bias ...
+        F = Final(sys.argv[1])
+        for name in sys.argv[2:]:
+            f = globals()[name]
+            f(F) if "F" in f.__code__.co_varnames[:f.__code__.co_argcount] else f()
+    else:
+        main(sys.argv[1])
