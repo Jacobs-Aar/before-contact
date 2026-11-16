@@ -1,3 +1,4 @@
+"""First test of two-camera triangulation: how many joints pass the ray-gap test and how far they are from the dataset annotation."""
 import numpy as np
 from pathlib import Path
 from collections import defaultdict

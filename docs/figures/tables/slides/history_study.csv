@@ -1,0 +1,17 @@
+Input / model,20%,30%,50%,70%
+"one RGB camera, 2D: recurrent",41,46,61,78
+"one RGB camera, 2D: 8 frames spread from the first frame to now",40,41,57,78
+"one RGB camera, 2D: the last 8 frames (0.27 s)",40,42,58,81
+"one RGB camera, 2D: the current frame only",38,42,61,85
+"one RGB camera, learned lift: recurrent",37,42,62,82
+"one RGB camera, learned lift: 8 frames spread from the first frame to now",36,41,59,82
+"one RGB camera, learned lift: the last 8 frames (0.27 s)",37,42,61,84
+"one RGB camera, learned lift: the current frame only",39,44,62,85
+"one RGB-D camera, depth lift: recurrent",42,48,62,85
+"one RGB-D camera, depth lift: 8 frames spread from the first frame to now",44,49,64,86
+"one RGB-D camera, depth lift: the last 8 frames (0.27 s)",42,48,64,87
+"one RGB-D camera, depth lift: the current frame only",41,46,63,88
+"two RGB cameras, triangulated: recurrent",40,45,63,88
+"two RGB cameras, triangulated: 8 frames spread from the first frame to now",39,44,63,90
+"two RGB cameras, triangulated: the last 8 frames (0.27 s)",41,44,65,90
+"two RGB cameras, triangulated: the current frame only",38,44,67,88

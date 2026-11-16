@@ -1,3 +1,4 @@
+"""Sanity checks on the streaming model: exact ties at the first cutoff, causality under truncation, invariance to candidate order."""
 import numpy as np, torch
 from before_contact.config import load_config
 from before_contact import stream, dev

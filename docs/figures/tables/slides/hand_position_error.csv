@@ -1,0 +1,4 @@
+Set-up,median error,90th percentile
+One RGB camera: learned lift,3.5 cm,8.2 cm
+One RGB-D camera: depth image,1.5 cm,15.6 cm
+Two RGB cameras: triangulation,0.9 cm,2.0 cm

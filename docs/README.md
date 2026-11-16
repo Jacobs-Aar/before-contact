@@ -7,18 +7,20 @@ Before Contact: predicting which object a person will grasp, while the hand is s
 | I want... | Go to |
 |---|---|
 | **the final numbers** (the only page to quote from) | [`final_results.md`](final_results.md) |
-| the same numbers as CSV / LaTeX tables | [`figures/tables/`](figures/tables/) |
+| the same numbers as LaTeX tables, CSV, and table images for slides | [`figures/tables/`](figures/tables/README.md) |
 | **the figures** for the report and slides, with captions | [`figures/index.md`](figures/index.md) |
 | example frames and video clips with the model's predictions | [`figures/qualitative/index.md`](figures/qualitative/index.md) |
 | the whole story: what we did, how, why, and what it led to | [`project_overview.md`](project_overview.md) |
 | an outline for the written report | [`report_outline.md`](report_outline.md) |
-| an outline for the presentation | [`presentation_outline.md`](presentation_outline.md) |
+| **the presentation kit**: slide-by-slide outline, the material for each slide, worked examples | [`../presentation/README.md`](../presentation/README.md) |
+| the first version of the project (baseline pipeline) | [`baseline_v1.md`](baseline_v1.md) |
+| what each experiment script does | [`../experiments/README.md`](../experiments/README.md) |
 | the raw lab notebook: every experiment in order, including dead ends | [`../notes/experiment_log.md`](../notes/experiment_log.md) |
 | results of earlier versions (v1, generations 2 to 5) | [`../notes/results/`](../notes/results/) |
 | how to install, get the data and rerun everything | [`../README.md`](../README.md) |
 
 **Final vs intermediate.** Anything under `docs/final_results.md`, `docs/figures/final_*`,
-`docs/figures/bias_*`, `docs/figures/time_*` and `docs/figures/tables/` comes from the final run
+`docs/figures/bias_*`, `docs/figures/time_*`, `docs/figures/tables/` and `presentation/` comes from the final run
 (`results/final/`, five seeds, unseen subjects). Figures named `journey_*` and everything under
 `notes/` are intermediate results: they explain decisions and are not the numbers to report as the
 outcome.
@@ -35,6 +37,7 @@ PYTHONPATH=experiments python experiments/pose_error.py final
 PYTHONPATH=experiments python experiments/make_tables.py final
 PYTHONPATH=experiments python experiments/figures.py final
 PYTHONPATH=experiments python experiments/qualitative.py final --clips 5
+PYTHONPATH=experiments python experiments/presentation.py final
 ```
 
 Step 1 needs the prepared data described in the top-level README (preprocessed DexYCB records,

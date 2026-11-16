@@ -1,0 +1,327 @@
+# Presentation kit
+
+Everything needed to build the slides, in the order it is shown. Each slide has a folder under `slides/` with its figures, tables and clips; the outline below says what to show, what to say and why the slide sits where it does.
+
+| folder | content |
+|---|---|
+| `slides/NN_name/` | the material of slide NN (copies of the generated figures; PNG, 300 dpi, white background) |
+| `examples/` | worked examples: single reaches as still images at 20 / 40 / 60 / 80% of the reach and as clips that pause at those points |
+| `tables/` | every slide table as an image (`.png`) and as cells to paste (`.csv`) |
+| `backup/` | material for likely questions |
+
+**Length.** 15 slides, about 13 minutes at the pace given per slide. For a short slot keep only the slides marked ★ (about 8 minutes); they still tell the whole story. Adjust to the time the course allows.
+
+**Story in one line.** We set out to predict a grasp early, found that our first model was reading the table instead of the person, trained that out with a layout-only model, and then found that depth decides how early the target can be known.
+
+**Rules for every slide.** One message per slide, written as the slide title. The first time a curve appears, say the test set and the axis out loud ("unseen people, hard samples, percent of the reach completed"). Colours are fixed in all figures: blue = one RGB camera, green = one RGB-D camera, orange = two RGB cameras, grey = references.
+
+**Terms to define once and then reuse.** *Reach completed*: 0% = the hand starts to move, 100% = first contact. *Layout-only model*: a model that sees the object positions and no person. *Hard samples*: test samples where the layout-only model picks the wrong object. *Unseen people*: the two subjects held out from all training and all choices.
+
+All numbers come from [`../docs/final_results.md`](../docs/final_results.md). Regenerate this folder with `PYTHONPATH=experiments python experiments/presentation.py final`.
+
+---
+
+## Slides
+
+### 1. Before Contact: Early Prediction of Human-Object Interactions ★
+
+*Folder: `slides/01_title/` · about 0.3 min*
+
+**Show**
+
+- `examples/A_first_right_at_20_percent/clip_with_pauses.mp4`: muted loop behind the title
+
+**Say**
+
+- Names, course.
+- Let the clip run: people understand the task from the video before a word is said.
+
+**Why here:** The clip is the fastest definition of the problem.
+
+### 2. Which object will be picked up? Answer before the hand arrives. ★
+
+*Folder: `slides/02_task/` · about 1 min*
+
+**Show**
+
+- `diagram_timeline.png`: strip at the bottom of the slide
+- `storyboard_typical_08_20201002_105245_1900.png`, `storyboard_typical_08_20201002_105313_1900.png`, `storyboard_typical_08_20201002_110253_1900.png`, `storyboard_typical_08_20201002_110319_1900.png`: one storyboard; pick the clearest of the four
+
+**Say**
+
+- Input: camera frames and where the objects are. Output: one of the objects, updated at every frame. Success: right, and early.
+- Define the axis once, out loud: 0% is the moment the hand starts to move, 100% is first contact. A reach lasts about 0.8 seconds.
+- Data: DexYCB, ten people, 3 to 5 objects on a table. Two people are held out and never used until the final test.
+
+**Why here:** Every later plot is 'accuracy against percent of the reach completed'. Define it before the first curve appears.
+
+### 3. Acting before the grasp needs prediction, not recognition.
+
+*Folder: `slides/03_motivation/` · about 0.5 min*
+
+**Show**
+
+- your own picture (nothing generated for this slide)
+
+**Say**
+
+- One motivating picture of your own (handover, shared workspace).
+- Two lines on what exists: anticipation benchmarks predict the next action about a second ahead from first-person video; intent prediction in robotics mostly assumes motion capture.
+- Ours: fixed cameras only, and accuracy reported over the whole reach.
+
+**Why here:** Thirty seconds. Enough to say why early matters, then move on.
+
+### 4. Our first model was 48% right before the person had moved.
+
+*Folder: `slides/04_first_attempt/` · about 0.8 min*
+
+**Show**
+
+- `journey_v1_layout_bias.png`: show the left panel first (crop), reveal the right panel on the next slide
+
+**Say**
+
+- First version: eight frames, arm and hand keypoints, a small classifier. It looked like a success.
+- Ask the room: how can it know before any motion?
+
+**Why here:** Sets up the turn of the story. This is the part people remember.
+
+### 5. A model that never sees the person scores 41%. ★
+
+*Folder: `slides/05_the_table_gives_it_away/` · about 1 min*
+
+**Show**
+
+- `bias_layout_only_accuracy.png`: chance 26% against layout-only 41%
+- `bias_object_positions.png`: targets sit in a narrower region than the other objects
+- `journey_v1_layout_bias.png`: now the right panel: hard samples
+
+**Say**
+
+- We trained a model on the object positions alone. No person. It is right 41% of the time; chance is 26%.
+- The dataset places the object to be grasped in typical spots, and a model can learn that instead of the reach.
+- From here on we split the test set with that layout-only model. 'Hard' samples are the ones where the table alone points at the wrong object. On those, our first model was at chance until the hand had almost arrived.
+
+**Why here:** Introduces the two terms every later slide uses: layout-only model and hard samples.
+
+### 6. Train next to a model that only knows the table. ★
+
+*Folder: `slides/06_the_fix/` · about 1.3 min*
+
+**Show**
+
+- `diagram_layout_in_loss.png`: reveal the training row, then the test row
+- `final_predictable_vs_hard.png`: dashed = table helps, solid = table misleads
+- `layout_gap.png`: the same as numbers, if a table reads better in the room
+
+**Say**
+
+- Step 1: train the layout-only model and freeze it. It knows the shortcut.
+- Step 2: train the real model with the layout model's opinion added to its scores. Whatever the table already explains earns the real model nothing, so it has to learn from the person.
+- Step 3: at test time the layout model is thrown away. The real model runs alone, so it does not depend on this dataset's table habits.
+- Did it work? Score the same model where the table helps and where it misleads. With no remedy the gap is 34 points at the start of the reach. With the layout model it is about half that at the very start and not detectable from a third of the reach on.
+- Say 'reduced', not 'bias-free'. Two other remedies were trained for comparison and came out close (backup).
+
+**Why here:** The method slide for the main idea. It comes before the system slide because it explains why the evaluation looks the way it does.
+
+### 7. A pose estimator, three ways to get depth, one small streaming model. ★
+
+*Folder: `slides/07_the_system/` · about 1 min*
+
+**Show**
+
+- `diagram_pipeline.png`
+
+**Say**
+
+- An off-the-shelf whole-body pose estimator runs on every frame: both arms, both hands.
+- The keypoints are placed in space in one of three ways: one RGB camera (2D plus a learned lift), one RGB-D camera (depth image), or two RGB cameras (triangulation).
+- Simple features per object: where the hand is heading, how far away it is, how fast it moves, hand shape.
+- A recurrent model reads every frame from the first one and updates a probability for each object. No hand annotation from the dataset at test time.
+
+**Why here:** The audience now knows the problem the design has to solve, so the design choices make sense.
+
+### 8. What the model sees at 20, 40, 60 and 80% of a reach. ★
+
+*Folder: `slides/08_watching_it_decide/` · about 1.5 min*
+
+**Show**
+
+- `examples/A_first_right_at_20_percent/`: the four step images in sequence, or the clip with pauses
+- `examples/C_first_right_at_60_percent/`: a second reach where the answer comes later
+
+**Say**
+
+- Step through one reach, one still per click. At each stop ask the room: could you tell? Then point at the bars.
+- Example A is right from 20% of the reach, when the hand has only just started to move.
+- Example C is wrong at 20% and 40% and right from 60%. Put the 40% and 60% stills side by side and ask what changed in the hand and arm.
+- The cues the model is given: which way the hand is travelling relative to each object, how far it still is, how fast it moves, and the shape of the hand.
+- Examples B and D (first right at 40% and 80%) are in the examples folder if you want all four. The table under 'Worked examples' lists what the model guessed at each stop.
+
+**Why here:** Percentages are abstract. This is the slide where the audience sees what information exists at each point of the reach.
+
+### 9. Two cameras: 61% at 30% of the reach, 84% at half-reach, on unseen people. ★
+
+*Folder: `slides/09_main_result/` · about 1.3 min*
+
+**Show**
+
+- `final_headline_hard_onset.png`: build one line at a time: one RGB, one RGB-D, two RGB, then the dashed ceiling and the target stars
+- `main_hard.png`: the same as a table
+- `final_vs_targets.png`: optional one-glance summary against the targets
+
+**Say**
+
+- Say the conditions first: unseen people, hard samples, percent of the reach.
+- Two RGB cameras meet our targets at 20, 30 and 50% of the reach and match a model that is fed the dataset's own 3D hand annotation up to half-reach.
+- One RGB-D camera: 53% and 74%. One RGB camera: 51% and 73%. The first version was at 27% and 51%.
+- The bands: two test people, so about plus or minus 7 to 9 points. Differences of a few points between lines are not established.
+- The 60% target (close to 100%) is not met: 91%.
+
+**Why here:** The headline. Everything before it was needed to read this plot correctly.
+
+### 10. Right 91% of the time 0.3 seconds before contact.
+
+*Folder: `slides/10_in_seconds/` · about 0.7 min*
+
+**Show**
+
+- `time_before_contact_hard.png`
+- `seconds_before_contact.png`
+
+**Say**
+
+- A reach lasts about 0.8 seconds. With two cameras the model is right in 65% of cases half a second before contact and 91% at 0.3 seconds.
+- Half of all reaches are decided for good, meaning right and never changed again, within the first fifth of the motion.
+
+**Why here:** Seconds are what someone building a robot needs; percentages of a reach are not.
+
+### 11. Better 2D tracking would not help. Depth does.
+
+*Folder: `slides/11_why_depth_matters/` · about 1 min*
+
+**Show**
+
+- `final_estimated_vs_annotation.png`
+- `final_hand_position_error.png`
+- `hand_position_error.png`
+
+**Say**
+
+- Our estimated 2D keypoints do as well as the dataset's own 2D annotation. The gap is between 2D and 3D.
+- Error in locating the hand: 3.5 cm from one camera, 1.5 cm with a depth image (but with a long tail), 0.9 cm with two cameras. Accuracy follows the same order.
+
+**Why here:** Explains the ordering of the three lines on the main-result slide.
+
+### 12. The model reads the whole movement so far. A fixed set of frames is no better.
+
+*Folder: `slides/12_how_much_history/` · about 0.6 min*
+
+**Show**
+
+- `journey_history_hard.png`
+- `history_study.png`
+
+**Say**
+
+- The recurrent model sees every frame from the first one up to now. We compared it with models given a fixed set of frames: 8 spread over the whole movement, the last 8, or only the current one.
+- They come out within a few points of each other. The reason: each frame's features already include the recent velocity and how far the hand has moved since the start.
+- The recurrent model is kept: it is the only one that helps the single-RGB input early in the reach.
+
+**Why here:** Answers the natural question 'does it use the history?'. Drop it for a short slot.
+
+### 13. When the answer comes late.
+
+*Folder: `slides/13_when_it_is_late/` · about 0.7 min*
+
+**Show**
+
+- `examples/D_first_right_at_80_percent/`: step images or clip
+- `clip_late_09_20201015_145606_1900.mp4`: alternative clip
+- `storyboard_late_08_20201002_110354_1900.png`, `storyboard_late_09_20201015_145606_1900.png`, `storyboard_late_09_20201015_151450_1900.png`: alternative stills
+
+**Say**
+
+- Show a reach the model gets right only near the end. Point at why: two objects lie along the same line of travel, or the hand hovers before committing.
+- With two cameras, none of the hard test reaches is still wrong at the last frame before contact; the failures are late decisions, not wrong ones.
+
+**Why here:** Showing a weak case earns trust for the strong ones.
+
+### 14. Three lessons, three limits.
+
+*Folder: `slides/14_lessons_and_limits/` · about 1 min*
+
+**Show**
+
+- `journey_development_studies.png`: bottom-right panel for lesson 2 (crop)
+- `journey_learning_curve.png`: for lesson 3
+- `final_frame_rate.png`: for lesson 3
+
+**Say**
+
+- Lesson 1: check what a control model can do before trusting a number. The layout-only model changed the project.
+- Lesson 2: a gain in validation can be a leak. A one-camera model imitating the two-camera model gained 4 to 6 points in development and lost 2 to 8 on the test people.
+- Lesson 3: more people and more frames help. Accuracy is still rising with the number of training subjects, and halving the frame rate costs 2 to 7 points.
+- Limits: two test people; object positions are taken from the dataset, not detected; one dataset, so transfer to other table layouts is argued, not shown.
+- Next: an object detector in the loop, and a second dataset.
+
+**Why here:** Close the story honestly before the summary.
+
+### 15. The target can be read from the reach, early, if the model is kept off the table and given depth. ★
+
+*Folder: `slides/15_summary/` · about 0.3 min*
+
+**Show**
+
+- `final_headline_hard_onset.png`: leave on screen during questions
+
+**Say**
+
+- Repeat the headline: two cameras, unseen people, 61% at 30% of the reach, 84% at half-reach, 91% a third of a second before contact.
+
+**Why here:** The last slide stays up longest. Make it the result, not 'thank you'.
+
+---
+
+## Worked examples
+
+Unseen subjects, first camera, hard samples with at least four objects. Chosen by rule: the two-camera model's top guess is wrong before the stated point and is the target from there to contact. Each folder holds `step_1_at_20_percent.png` to `step_4_at_80_percent.png`, `step_5_contact.png` (the frame the model never sees) and `clip_with_pauses.mp4` (one third of real time, 1.5 s still at each step).
+
+| folder | first right at | subject / recording | target | other objects | guess at 20 / 40 / 60 / 80% |
+|---|---|---|---|---|---|
+| `examples/A_first_right_at_20_percent/` | 20% | 20201002-subject-08 / 20201002_105951 | C tuna fish can | A master chef can, B sugar box, D banana, E extra large clamp | right / right / right / right |
+| `examples/B_first_right_at_40_percent/` | 40% | 20201002-subject-08 / 20201002_110253 | C gelatin box | A master chef can, B sugar box, D bowl, E large marker | wrong (bowl) / right / right / right |
+| `examples/C_first_right_at_60_percent/` | 60% | 20201002-subject-08 / 20201002_104827 | A master chef can | B pudding box, C bowl, D extra large clamp, E foam brick | wrong (extra large clamp) / wrong (extra large clamp) / right / right |
+| `examples/D_first_right_at_80_percent/` | 80% | 20201002-subject-08 / 20201002_110354 | B gelatin box | A tomato soup can, C banana, D pitcher base, E scissors | wrong (tomato soup can) / wrong (tomato soup can) / wrong (scissors) / right |
+
+More stills and clips, sorted into early, typical and late decisions: [`../docs/figures/qualitative/`](../docs/figures/qualitative/index.md).
+
+---
+
+## Backup slides
+
+| likely question | files in `backup/` | answer in one line |
+|---|---|---|
+| How do you know the bias is really gone? | `final_predictable_vs_hard.png`, `predictable_hard_all.png`, `layout_gap.png` | It is not detectable from a third of the reach on; an advantage of 14 to 21 points remains in the first tenth; it was not tested on another dataset. |
+| Why this debiasing method and not another? | `bias_predictable_vs_hard_grid.png`, `bias_hard_by_method.png`, `bias_gap_summary.png`, `bias_remedies_gap.png`, `diagram_resampling.png` | Four schemes were trained for every input. The layout model in the loss and resampled distractors (moving the other objects during training) are not reliably different. |
+| Does it work on all samples, not only hard ones? | `final_headline_all_onset.png`, `main_all.png` | Yes: all-sample and hard-sample accuracy are within 4 points from 20% of the reach on. |
+| What about before the hand moves? | `time_before_motion_all.png` | Little beyond chance, and few recordings have a still period before the reach. |
+| How does it do on people it trained on? | `final_seen_vs_unseen.png` | Early in the reach unseen people are not harder; later they are 4 to 13 points lower with one camera. |
+| What frame rate do you need? | `final_frame_rate.png` | 15 frames per second costs 2 to 7 points between 20% and 60% of the reach; 7.5 costs 7 to 18. |
+| Which scenes are hard? | `final_breakdowns.png` | Three-object scenes are 11 to 17 points easier at half-reach than four- and five-object scenes. |
+| Is the confidence usable? | `final_confidence.png` | Well calibrated with one RGB camera; the two-camera combination is under-confident. |
+| Why measure from motion onset? | `data_motion_onset.png`, `final_axis_comparison.png`, `final_headline_hard_recording.png` | Recordings start before the reach; the two axes differ by 0 to 4 points. |
+| Which input does what within a set-up? | `final_inputs_per_sensor_hard.png` | Each set-up combines several inputs by multiplying their probabilities. |
+| How did you get from the first version to this? | `journey_generations.png`, `journey_resampling_pool.png` | Every step was chosen by cross-validation inside the training subjects. |
+| When is a reach decided for good? | `time_decided_for_good.png` | Half of the reaches by 22% of the motion with two cameras, by about a third with one. |
+| Do the objects come from a detector? | none | No. Positions come from the dataset. This is the stated limitation and the next ablation. |
+
+---
+
+## Practical notes
+
+- Figures have white backgrounds and sit best on a white or very light slide. To show one panel of a multi-panel figure, crop the PNG.
+- Clips are MP4 (H.264), 10 frames per second, which is one third of real time. Google Slides plays videos from Google Drive: upload the clip there first, then Insert > Video.
+- The tables in `tables/` are images for quick use; the `.csv` next to each has the same cells for a native slide table.
+- If only one figure fits, use `final_headline_hard_onset.png`.
+- Vector versions (PDF) of every figure are in `../docs/figures/`.

@@ -1,271 +1,176 @@
 # Before Contact: Early Prediction of Human-Object Interactions
 
-CMU 16-824 (Visual Learning and Recognition) course project.
-Aaron Jacobs, Sijia Li, Soumya Teotia, Eric Zhu.
+A person reaches towards a table with several objects on it. **Which object will they pick up, and
+how early in the reach can a camera system tell?**
 
-**Question.** A person reaches toward a table with several objects on it. Using only a few
-video frames from the early part of the reach, can we tell which object they are going for?
-How does accuracy change as we (a) use fewer frames and (b) answer earlier in the reach?
+This repository contains a system that answers that question frame by frame from ordinary video, an
+evaluation that separates reading the person from reading the table, and all code, results and
+figures of the study.
 
-## Current results
+CMU 16-824 (Visual Learning and Recognition) course project by Aaron Jacobs, Sijia Li,
+Soumya Teotia and Eric Zhu.
 
-**Documentation, final numbers, figures and outlines: start at [`docs/README.md`](docs/README.md).**
+![Accuracy against reach completion for the three sensor set-ups](docs/figures/final_headline_hard_onset.png)
 
-Two pipelines live side by side. The **baseline** (`data.py`, `models.py`, `engine.py`; tag
-`v1-baseline`) is described further down. The **streaming pipeline** (`stream.py`, `refine.py`,
-`dev.py`, `experiments/`) is the current one:
+## Results at a glance
 
-- The person is observed with a whole-body pose estimator (both arms, both hands, every frame),
-  so nothing at test time depends on the dataset's hand annotation.
-- A causal model runs over every frame and gives a prediction at each one.
-- The table-layout shortcut (see "Two properties of DexYCB" below) is removed in training by moving
-  the other objects to typical target positions, and every result is reported separately for
-  samples where layout alone predicts the target ("predictable") and where it does not ("hard").
+Top-1 accuracy (%) over the 3 to 5 objects on the table, on two people the system has never seen,
+on the *hard* samples (those where the arrangement of the objects points at the wrong one).
+0% = the hand starts to move, 100% = first contact. Chance is 25%.
 
-Unseen subjects, hard samples, top-1 accuracy (%), mean of five seeds. Reach completion is
-measured from the frame the hand starts to move (0%) to contact (100%). Every table, with
-intervals, both test sets and both axes: [`docs/final_results.md`](docs/final_results.md).
+| Reach completed | 20% | 30% | 50% | 60% | 80% |
+|---|---|---|---|---|---|
+| First version of the project | 22 | 27 | 51 | 59 | 82 |
+| One RGB camera | 46 | 51 | 73 | 80 | 88 |
+| One RGB-D camera | 46 | 53 | 74 | 84 | 91 |
+| **Two RGB cameras** | **52** | **61** | **84** | **91** | **99** |
+| Ceiling: the dataset's own 3D hand annotation as input | 50 | 55 | 84 | 94 | 99 |
 
-| sensors | input | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 90% |
-|---|---|---|---|---|---|---|---|---|---|
-| baseline v1 (recording axis) | detected arm + dataset hand annotation, 8 frames | 24 | 22 | 27 | 32 | 51 | 59 | 75 | 83 |
-| one RGB camera | 2D keypoints + learned 3D lift of the hand | 39 | 46 | 51 | 62 | 73 | 80 | 85 | 92 |
-| one RGB-D camera | depth lift + 2D + learned lift | 37 | 46 | 53 | 66 | 74 | 84 | 89 | 95 |
-| two RGB cameras | triangulated 3D + both cameras' 2D | 41 | 52 | 61 | 76 | 84 | 91 | 95 | 100 |
-| ceiling | dataset hand annotation, 3D | 42 | 50 | 55 | 71 | 84 | 94 | 98 | 99 |
+Mean of five training seeds; the 95% interval is about ±7 points for one camera and ±9 for two. A
+reach lasts about 0.8 s: with two cameras the prediction is right 65% of the time half a second
+before contact and 91% a third of a second before. Every number, with intervals:
+[`docs/final_results.md`](docs/final_results.md).
 
-All rows except the baseline are trained with a frozen layout-only model in the loss (below) and
-run without it. Chance is 25%. The intervals over recordings are about +-7 points for the one-camera rows (214
-hard samples) and +-9 for the two-camera row (100 hard recordings).
+## What we found
 
-![Accuracy on hard samples, unseen subjects](docs/figures/final_headline_hard_onset.png)
+1. **The dataset's table layouts give the answer away.** A model that sees only the object
+   positions, and no person, is right 41% of the time. Trained naively, a model is up to 34 points
+   better on samples where the layout points at the target than where it does not.
+2. **That shortcut can be trained out.** The main results train each model next to a frozen
+   layout-only model (below). Scored separately on samples where the layout helps and where it
+   misleads, the final models show no detectable layout advantage from about a third of the reach
+   on; in the first tenth an advantage of 14 to 21 points remains
+   ([figure](docs/figures/final_predictable_vs_hard.png)).
+3. **Depth decides how early the target is known.** Two calibrated RGB cameras locate the hand to
+   0.9 cm and match a model that is given the dataset's 3D hand annotation up to half-reach. One
+   RGB-D camera is in between; one RGB camera is last. Better 2D tracking would not help: estimated
+   2D keypoints already do as well as annotated ones.
+4. **An off-the-shelf pose estimator is enough as the person input.** Nothing at test time uses the
+   dataset's hand annotation.
+5. **The model uses the whole movement so far**, through a recurrent state. Replacing it with a
+   fixed set of frames from the start of the movement is no better.
+6. More training subjects and a higher frame rate both still help; several plausible ideas did not
+   (listed in the overview).
 
-What the experiments showed (the story in [`docs/project_overview.md`](docs/project_overview.md),
-every experiment in [`notes/experiment_log.md`](notes/experiment_log.md)):
+## How it works
 
-1. **The layout shortcut is large and can be trained out without discarding data.** With no remedy
-   a model is 6 to 21 points better on predictable than on hard samples (25 to 34 points at the
-   start of the reach). The main results use a *layout model in the loss*: a model that sees only
-   the object positions is trained first and frozen; while the main model trains, the layout
-   model's log-probabilities are added to its scores before the loss, so the main model is only
-   rewarded for what the layout cannot explain. At test time the main model runs alone. Scored on
-   predictable and hard samples separately
-   ([figure](docs/figures/final_predictable_vs_hard.png)), the final models show no detectable
-   layout advantage from about a third of the reach on; in the first tenth an advantage of 14 to
-   21 points remains. Moving each sample's distractors to typical target positions, or weighting
-   samples by how badly layout predicts them, does about as well.
-2. **Depth is the main lever early in the reach.** Two cameras triangulated (hand located to
-   0.9 cm) match a model fed the dataset's 3D hand annotation up to half-reach; one RGB-D camera
-   is in between; one RGB camera is last.
-3. **Estimated keypoints are as good as the dataset's 2D hand annotation** for this task; in the
-   image plane, tracking precision is not the limit.
-4. **The amount of training data is a limit**: every two extra training subjects add about 5 points mid-reach.
-5. **Frames matter in the streaming model.** Halving the frame rate to 15 per second costs 2-7
-   points between 20% and 60% of the reach, 7.5 per second costs 7-18. The recurrent model reads
-   every frame from the first one; giving it a fixed set of frames from the start of the movement
-   instead is no better, because the per-frame motion features already carry most of the history.
-6. **In real time:** a reach lasts about 0.8 s; with two cameras the prediction is right 65% of
-   the time 0.5 s before contact and 91% at 0.3 s (hard samples).
-7. Tried and rejected: object-class embeddings, candidate-centred trajectory features, smoothing
-   the keypoints, a one-camera model imitating the two-camera model (looked good in development
-   through a leak, worse on unseen subjects).
+![Pipeline](docs/figures/diagram_pipeline.png)
 
-### Running the streaming pipeline
+- **Person input.** A whole-body pose estimator (RTMW, run through `rtmlib`) gives both arms and
+  both hands on every frame.
+- **Three sensor set-ups.** The keypoints are placed in space from one RGB camera (2D plus a learned
+  3D lift of the hand), one RGB-D camera (each keypoint read from the depth image), or two RGB
+  cameras (triangulation with the camera calibration).
+- **Features per candidate object.** Where the hand is heading relative to the object, how far away
+  it is, how fast it moves, and the shape of the hand. No absolute positions.
+- **Streaming model.** A small causal recurrent network reads every frame from the first one and
+  outputs a probability for each object at every frame. It trains in under a minute.
+- **Keeping the model off the table layout.** A model that sees only the object positions is trained
+  first and frozen. While the main model trains, the layout model's log-probabilities are added to
+  its scores before the loss, so the main model is rewarded only for what the layout cannot explain.
+  At test time the layout model is removed and the main model runs alone.
+
+![The layout model in the loss](docs/figures/diagram_layout_in_loss.png)
+
+## Where to find things
+
+| I want... | Go to |
+|---|---|
+| the final numbers | [`docs/final_results.md`](docs/final_results.md) |
+| the whole story: what was done, how, why, and what it led to | [`docs/project_overview.md`](docs/project_overview.md) |
+| figures with captions (PNG and PDF) | [`docs/figures/index.md`](docs/figures/index.md) |
+| tables for a report or slides (LaTeX, CSV, images) | [`docs/figures/tables/`](docs/figures/tables/README.md) |
+| example frames and clips with the model's predictions | [`docs/figures/qualitative/index.md`](docs/figures/qualitative/index.md) |
+| the presentation kit: slide-by-slide outline with the material per slide | [`presentation/README.md`](presentation/README.md) |
+| an outline for the written report | [`docs/report_outline.md`](docs/report_outline.md) |
+| every experiment in the order it was run, including dead ends | [`notes/experiment_log.md`](notes/experiment_log.md) |
+| what each experiment script does | [`experiments/README.md`](experiments/README.md) |
+| the first version of the project (baseline) | [`docs/baseline_v1.md`](docs/baseline_v1.md) |
+
+```
+before_contact/     library: dataset reading, preprocessing, features, models, training
+scripts/            command-line entry points: download, preprocessing, pose extraction, baseline
+experiments/        final evaluation, table and figure generation, development studies
+configs/            settings (default.yaml) and a one-subject smoke-test config
+tests/              unit tests on a small synthetic dataset
+docs/               results, figures, tables, overview, outlines
+presentation/       slide-by-slide outline and the material for each slide
+notes/              experiment log and results of earlier versions
+data/ runs/ results/ envs/    created locally, never committed
+```
+
+## Setup
 
 ```bash
-# once: preprocess as below, then the pose estimator in its own environment (about 1 h on an RTX 2080)
+conda env create -f environment.yml      # Python 3.11, PyTorch and this package
+conda activate before-contact
+pytest                                   # 12 tests on synthetic data, no download needed
+```
+
+Everything fits on one 8 GB GPU (developed on an RTX 2080).
+
+## Reproducing the results
+
+```bash
+# 1. Data. About 120 GB is downloaded in total and about 14 GB kept (two cameras, RGB and labels);
+#    archives are fetched one subject at a time and deleted after extraction.
+python scripts/download_dexycb.py --serials 932122061900 932122062010
+python scripts/preprocess.py             # contact frames, one small record per recording (about 1 min)
+
+# 2. Whole-body keypoints, in a separate environment (about 1 hour)
 python -m venv envs/pose
 envs/pose/bin/pip install rtmlib pyyaml tqdm && envs/pose/bin/pip uninstall -y onnxruntime
 envs/pose/bin/pip install "onnxruntime-gpu[cuda,cudnn]" && envs/pose/bin/pip install --no-deps -e .
 envs/pose/bin/python scripts/extract_wholebody.py
 
-# for the RGB-D rows: depth images of the two cameras (about 6 GB kept)
+# 3. Depth images for the RGB-D set-up (about 6 GB kept)
 python scripts/download_dexycb.py --serials 932122061900 932122062010 --depth --skip-common
 
-# final run: every input x every bias remedy, five seeds (about 1 hour), then tables and figures
+# 4. Final run: every input with every training scheme, five seeds (about 1.5 hours in total)
 PYTHONPATH=experiments python experiments/final3.py final session
 PYTHONPATH=experiments python experiments/final_framerate.py final
 PYTHONPATH=experiments python experiments/pose_error.py final
+
+# 5. Tables, figures, examples and the presentation kit (minutes, no training)
 PYTHONPATH=experiments python experiments/make_tables.py final
 PYTHONPATH=experiments python experiments/figures.py final
 PYTHONPATH=experiments python experiments/qualitative.py final --clips 5
+PYTHONPATH=experiments python experiments/presentation.py final
 ```
 
-A model trains in well under a minute, so ideas are compared with subject-wise cross-validation
-inside the training subjects (`before_contact/dev.py`); the test subjects are only used for the
-final tables. The scripts in `experiments/` named `g*` are the individual studies, in the order
-they were run; `final2.py` produced the earlier generations in `notes/results/`.
+The first-version results that appear as the baseline row come from the baseline pipeline; how to
+run it is described in [`docs/baseline_v1.md`](docs/baseline_v1.md).
 
-## What is in here
+## Task definition
 
-| Piece | Where |
-|---|---|
-| DexYCB download that keeps only the cameras we use | `scripts/download_dexycb.py` |
-| Contact detection and per-recording records | `scripts/preprocess.py`, `before_contact/preprocess.py` |
-| Arm keypoints from an off-the-shelf body-pose detector | `scripts/extract_pose.py` |
-| Frozen image-encoder features | `scripts/extract_features.py` |
-| Reach-completion sampling, mirroring, feature construction | `before_contact/data.py` |
-| Candidate-ranking model (single-frame when the frame budget is 1) | `before_contact/models.py` |
-| Training-free baselines | `before_contact/baselines.py` |
-| Experiment grid, tables and figures | `scripts/run_sweep.py`, `scripts/summarize.py` |
-| Whole-body pose estimator (arms and hands on every frame) | `scripts/extract_wholebody.py` |
-| Streaming model, feature groups, augmentations, two-camera triangulation, depth lifting | `before_contact/stream.py` |
-| Learned causal hand refiner / 3D lifter | `before_contact/refine.py` |
-| Cross-validation harness and the individual studies | `before_contact/dev.py`, `experiments/` |
-| Final evaluation, tables, figures, qualitative examples | `experiments/final3.py`, `make_tables.py`, `figures.py`, `qualitative.py` |
-| Documentation: final results, figures, overview, report and presentation outlines | `docs/` |
-| Running record of every experiment and result | `notes/experiment_log.md`, `notes/results/` |
+- **Data.** [DexYCB](https://dex-ycb.github.io): 10 subjects, 100 recordings each, 30 frames per
+  second. In each recording 3 to 5 YCB objects sit on a table and the subject picks one up. Two
+  side cameras are used (`932122061900`, `932122062010`).
+- **Candidates and label.** The candidates are the objects on the table, with positions taken from
+  the dataset; the label is the object that is picked up.
+- **Contact.** The first frame in which any annotated hand joint is within 1 cm of the target's
+  surface. No frame at or after contact is ever shown to a model.
+- **Reach completed.** 0% is the frame at which the reaching hand starts to move, 100% is contact.
+  Results from the first recorded frame (the axis of the first version) are reported alongside.
+- **Test sets.** Subjects 8 and 9 are held out from all training and all design choices ("unseen
+  subjects"). Choices were made by subject-wise cross-validation inside the other eight.
+- **Hard and predictable samples.** A layout-only model labels each test sample: *predictable* if
+  the layout alone picks the target, *hard* if it does not.
+- **A leak that is closed in the code.** DexYCB's annotated pose of the target drifts by fractions
+  of a millimetre before it is touched, while the other objects stay exactly constant. Every object
+  is therefore pinned to its first-frame pose, and a unit test checks that no per-frame object
+  annotation reaches a model.
 
-Not implemented: highlighting the predicted object with a segmentation mask, the
-occluded-arm test, and the KIT Bimanual Actions dataset.
+## Limitations
 
-## Setup
+- Two test subjects and 100 hard recordings, so intervals are wide (±7 to ±9 points).
+- Object positions come from the dataset, not from a detector.
+- One dataset and one scene type (tabletop, static objects, one person). That the model would carry
+  over to other table layouts is supported only indirectly, by the predictable/hard comparison.
+- A layout advantage remains in the first 10 to 20% of the reach.
 
-```bash
-conda env create -f environment.yml      # Python 3.11, PyTorch, and this package
-conda activate before-contact
-pytest                                   # tests on synthetic data, no download needed
-```
+## Data and acknowledgements
 
-Everything fits on one 8 GB GPU (developed on an RTX 2080).
-
-## Running the baseline experiments
-
-```bash
-# 1. Data: ~120 GB of downloads in total, ~14 GB kept (two cameras, RGB + labels).
-#    Archives are fetched one subject at a time and deleted after extraction.
-python scripts/download_dexycb.py --serials 932122061900 932122062010
-
-# 2. Everything else.
-bash scripts/run_all.sh
-```
-
-`run_all.sh` runs these steps; each can be rerun on its own and skips finished work:
-
-| Step | What it does | Time on an RTX 2080, all 10 subjects, 2 cameras |
-|---|---|---|
-| `scripts/preprocess.py` | Reads labels, finds the contact frame, writes one small record per recording | ~1 min |
-| `scripts/extract_pose.py` | Runs Keypoint R-CNN and keeps shoulders, elbows and wrists | ~1.5 h |
-| `scripts/extract_features.py` | Runs the frozen image encoder on whole frames and object crops | ~7 min |
-| `scripts/run_sweep.py` | Trains 6 input types x 5 frame budgets x 3 seeds and evaluates the baselines | ~40 min per seed |
-| `scripts/summarize.py` | Writes `results/summary.md`, `summary.csv` and figures, including accuracy split by whether the table layout alone predicts the target | seconds |
-
-Other useful commands:
-
-```bash
-python scripts/train.py model.modality=arm+hand sample.num_frames=4     # one configuration
-python scripts/visualize_sample.py sample.num_frames=4 0.3              # what the model sees at 30% of the reach
-python scripts/run_sweep.py split.train_serials='[932122061900]' out_dir=runs/xview results_dir=results/xview
-                                                                         # train on one camera, test on both
-```
-
-Every setting lives in [`configs/default.yaml`](configs/default.yaml) and can be overridden on
-the command line as `section.key=value`.
-
-**One-subject smoke test** (a 12 GB download, a few minutes of compute; within-subject split,
-so the numbers only show that the pipeline works):
-
-```bash
-python scripts/download_dexycb.py --subjects 1 --serials 932122061900 932122062010
-bash scripts/run_all.sh --config configs/one_subject.yaml
-```
-
-## How the task is set up
-
-**Dataset.** [DexYCB](https://dex-ycb.github.io): 10 subjects x 100 recordings each, 30 fps,
-640x480. In each recording 3-5 YCB objects sit on a table and the subject picks one up. Each
-subject uses the right hand in about half the recordings and the left in the rest. We use the
-two elevated side cameras (`932122061900` and `932122062010`); each (recording, camera) pair
-is one sample.
-
-**Candidates and label.** The candidates are the objects on the table; the label is the one
-that gets picked up.
-
-**Contact.** DexYCB does not annotate contact. We define it as the first frame where any hand
-joint is within 1 cm of the target's surface (`contact.method`).
-
-**Reach completion instead of time.** Reaches differ in speed by about 3x, so "200 ms before
-contact" is a different stage of a fast reach than of a slow one. Each recording therefore gets
-a progress axis: 0% at the first recorded frame (the arm starts moving within a frame or two
-of it) and 100% at contact. A model that must answer at 30% completion sees frames from the
-start up to 30% of the way to contact and nothing later. A frame budget of *K* means *K* frames
-spread evenly over that span.
-
-**Inputs** (`model.modality`, combined with `+`):
-- `arm`: both shoulders, elbows and wrists from a body-pose detector, available from the first
-  frame. Both arms are given, so the model is not told which hand will reach.
-- `hand`: the dataset's 21 hand keypoints. These only begin once the reach is under way (they
-  exist at 33% of cutoffs at 10% completion, 85% at 50% and nearly all from 60% on). A frame
-  without them is an empty input, so a hand-only model is at chance early in the reach.
-- `rgb`: frozen ResNet-18 features of the whole frame and of a crop around each candidate.
-- `scene`: the candidate boxes only, with no view of the person. This is a control; see below.
-
-**Model.** For each candidate, a per-frame MLP followed by a GRU (or transformer, or mean
-pooling) over the *K* frames; one attention layer lets candidates compare against each other;
-a linear layer scores each candidate. Roughly 0.3M parameters.
-
-**Training.** Each model is trained once with a random cutoff per sample (10-90% completion)
-and tested at every 10% step, so a single run gives a full accuracy-versus-completion curve.
-Training samples are mirrored left-right with probability 0.5: keypoints, boxes and image
-features are all flipped together and left/right arm joints trade places.
-
-**Evaluation.** Two test sets, as accuracy over candidates:
-- `test`: subjects 8 and 9, never seen in training.
-- `test_seen`: 10% of the recordings of each training subject, held out.
-Another 10% of each training subject's recordings is the validation set used to pick the epoch.
-
-## Two properties of DexYCB that matter for this task
-
-Both were found while testing the pipeline and are handled in the code.
-
-1. **The object annotations give the answer away.** Distractor objects have exactly constant
-   annotated poses, while the target's annotated pose drifts by fractions of a millimetre from
-   the first frame, long before it is touched. On subject 1, "the object whose annotation moved"
-   is the target in 100% of recordings at 10% completion. We pin every object to its
-   first-frame pose (`data.freeze_objects`), which is physically accurate and removes the leak.
-   A unit test checks that no per-frame object annotation reaches a model.
-2. **Table layout alone predicts the target well above chance.** Targets were placed in a
-   smaller region of the table than distractors. A model that sees only the candidate boxes,
-   with no person in view, reaches about 45% on unseen subjects and 57% on held-out recordings
-   of training subjects, against 26% for uniform guessing. The `scene` model measures this and is the floor that an
-   early prediction has to beat; uniform chance is not. `summarize.py` also reports every method
-   separately on the samples where the layout-only model is right and where it is wrong, which
-   shows whether a method reads the person or the layout.
-
-## Open decisions for the team
-
-Decided for the final results (15 Nov): reach completion is measured from motion onset; the
-bias remedy of the main results is the layout model in the loss, with resampled distractors
-reported beside it; one RGB-D camera and two RGB cameras are the main set-ups, one RGB camera is reported with them.
-
-Still open: object positions come from the dataset (a detector is the next ablation), and whether
-to try further ideas before the report (listed at the end of `docs/project_overview.md`).
-
-The items below concern the baseline pipeline.
-
-1. **Ground-truth object boxes.** Object locations come from the dataset, not a detector.
-2. **Pose detector.** Keypoint R-CNN is the simple first choice. Its wrist lands a median of
-   about 5 pixels from the annotated wrist; a stronger detector may help early in the reach.
-3. **Where 0% is.** The first recorded frame by default; `reach.start` also offers the first
-   hand annotation or a detected motion onset.
-4. **Mirroring and the two cameras.** A mirrored view from one camera is not the same as the
-   other camera's view, so mirroring is used as augmentation rather than as a substitute.
-5. **Image encoder.** ResNet-18 by default; `rgb.encoder=resnet50` or `dinov2_vits14` also work.
-
-## Repository layout
-
-```
-before_contact/     library: dataset readers, preprocessing, samples, model, baselines, training
-scripts/            command-line entry points
-configs/            default.yaml and a one-subject smoke-test config
-tests/              unit tests that build a small synthetic dataset in the DexYCB layout
-experiments/        the individual studies and the final evaluation
-docs/               final results, figures, overview and outlines (start at docs/README.md)
-notes/              experiment log and results of earlier versions
-data/ runs/ results/   created locally, never committed
-```
-
-## Data license
-
-DexYCB is released under CC BY-NC 4.0 and is not redistributed here. If you use it, cite
-Chao et al., "DexYCB: A Benchmark for Capturing Hand Grasping of Objects", CVPR 2021.
+DexYCB is released under CC BY-NC 4.0 and is not redistributed here. If you use it, cite Chao et
+al., "DexYCB: A Benchmark for Capturing Hand Grasping of Objects", CVPR 2021. Whole-body keypoints
+come from RTMW (Jiang et al., 2024) through [`rtmlib`](https://github.com/Tau-J/rtmlib).

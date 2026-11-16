@@ -235,6 +235,42 @@ The model is shown every s-th frame and holds its last observation in between. O
 | one RGB-D camera: depth image | 1.5 | 15.6 | 6053 |
 | two RGB cameras: triangulation | 0.9 | 2.0 | 2919 |
 
+## 10. Timing in seconds (unseen subjects)
+
+Accuracy at a fixed time before contact, counting only frames at or after motion onset. The median reach lasts 0.83 s from onset to contact. "Decided for good" = the share of the reach after which the prediction (seeds combined) is on the target and never leaves it; "never" = still wrong at the last frame before contact.
+
+| sensors | samples | 0.5 s before | 0.4 s before | 0.3 s before | 0.2 s before | 0.1 s before | decided for good, median | never |
+|---|---|---|---|---|---|---|---|---|
+| one RGB camera | hard (214) | 60 | 68 | 78 | 85 | 90 | 34% of the reach | 7% |
+| one RGB camera | all (366) | 63 | 71 | 81 | 88 | 93 | 31% of the reach | 5% |
+| one RGB-D camera | hard (214) | 63 | 68 | 82 | 90 | 93 | 31% of the reach | 5% |
+| one RGB-D camera | all (366) | 64 | 72 | 84 | 91 | 94 | 29% of the reach | 3% |
+| two RGB cameras | hard (100) | 65 | 75 | 91 | 98 | 99 | 22% of the reach | 0% |
+| two RGB cameras | all (183) | 69 | 80 | 92 | 98 | 98 | 26% of the reach | 0% |
+
+## 11. How the history is supplied (development folds, not the test subjects)
+
+The recurrent model reads every frame from the first recorded one to the current one. It is compared with models given a fixed set of frames instead. Subject-wise cross-validation inside the training subjects, 2 seeds, layout model in the loss, recording axis, hard samples (`experiments/g27_history.py`).
+
+| input | model | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% |
+|---|---|---|---|---|---|---|---|---|---|---|
+| one RGB camera, 2D | recurrent: every frame so far (in use) | 35.6 | 40.6 | 46.0 | 51.8 | 60.7 | 70.2 | 78.5 | 87.8 | 93.4 |
+| one RGB camera, 2D | fixed: 8 frames spread from the first frame to now | 33.6 | 40.1 | 40.7 | 47.0 | 56.9 | 67.8 | 78.5 | 88.3 | 92.9 |
+| one RGB camera, 2D | fixed: the last 8 frames (0.27 s) | 33.6 | 39.7 | 42.4 | 47.3 | 57.6 | 69.1 | 81.4 | 90.0 | 93.8 |
+| one RGB camera, 2D | fixed: the current frame only | 33.8 | 37.7 | 41.9 | 48.4 | 61.1 | 71.9 | 84.6 | 91.1 | 93.2 |
+| one RGB camera, learned lift | recurrent: every frame so far (in use) | 32.6 | 36.8 | 42.4 | 49.6 | 61.6 | 72.5 | 82.0 | 88.9 | 92.4 |
+| one RGB camera, learned lift | fixed: 8 frames spread from the first frame to now | 32.8 | 36.5 | 40.9 | 47.3 | 59.5 | 71.5 | 82.2 | 88.2 | 92.3 |
+| one RGB camera, learned lift | fixed: the last 8 frames (0.27 s) | 30.7 | 37.1 | 42.4 | 48.1 | 60.9 | 73.3 | 84.0 | 90.2 | 93.9 |
+| one RGB camera, learned lift | fixed: the current frame only | 31.9 | 38.6 | 43.6 | 49.3 | 61.5 | 73.7 | 85.4 | 90.3 | 93.6 |
+| one RGB-D camera, depth lift | recurrent: every frame so far (in use) | 39.7 | 42.4 | 48.4 | 52.7 | 62.1 | 72.7 | 85.0 | 91.6 | 95.7 |
+| one RGB-D camera, depth lift | fixed: 8 frames spread from the first frame to now | 42.2 | 44.4 | 48.7 | 51.8 | 64.0 | 74.7 | 86.0 | 92.2 | 97.4 |
+| one RGB-D camera, depth lift | fixed: the last 8 frames (0.27 s) | 39.9 | 42.1 | 47.6 | 52.8 | 64.2 | 76.5 | 86.9 | 93.6 | 97.8 |
+| one RGB-D camera, depth lift | fixed: the current frame only | 38.1 | 40.5 | 45.6 | 52.5 | 62.6 | 76.2 | 88.1 | 93.2 | 97.7 |
+| two RGB cameras, triangulated | recurrent: every frame so far (in use) | 33.5 | 39.5 | 44.9 | 48.9 | 62.7 | 77.0 | 88.5 | 94.5 | 96.2 |
+| two RGB cameras, triangulated | fixed: 8 frames spread from the first frame to now | 31.1 | 39.4 | 44.2 | 49.3 | 62.7 | 78.6 | 89.6 | 93.3 | 95.7 |
+| two RGB cameras, triangulated | fixed: the last 8 frames (0.27 s) | 32.5 | 40.8 | 44.3 | 50.1 | 64.9 | 77.7 | 89.7 | 94.8 | 96.2 |
+| two RGB cameras, triangulated | fixed: the current frame only | 34.2 | 38.0 | 44.2 | 52.6 | 66.8 | 77.3 | 88.5 | 93.0 | 96.3 |
+
 ## Configuration
 
 ```json

@@ -1,0 +1,10 @@
+Reach completed,20%,30%,50%,60%,80%
+One RGB camera: predictable,57,61,74,83,91
+One RGB camera: hard,46,51,73,80,88
+One RGB camera: all,50,55,73,81,89
+One RGB-D camera: predictable,58,61,72,83,93
+One RGB-D camera: hard,46,53,74,84,91
+One RGB-D camera: all,51,56,74,84,92
+Two RGB cameras: predictable,59,64,76,88,96
+Two RGB cameras: hard,52,61,84,91,99
+Two RGB cameras: all,55,62,80,90,98

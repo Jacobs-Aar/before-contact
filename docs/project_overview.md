@@ -290,9 +290,9 @@ progress from motion onset, unseen subjects. Brackets: 95% interval over recordi
 | target | | 35 | 60 | | 80 | 100 | | | |
 | first version (arm + dataset hand, recording axis) | 24 | 22 | 27 | 32 | 51 | 59 | 75 | 82 | 83 |
 | one RGB camera (2D + learned lift) | 39 | 46 | 51 | 62 | 73 | 80 | 85 | 88 | 92 |
-| **one RGB-D camera** (depth + 2D + learned lift) | 37 | 46 | 53 | 66 | 74 | 84 | 89 | 92 | 95 |
+| **one RGB-D camera** (depth + 2D + learned lift) | 37 | 46 | 53 | 66 | 74 | 84 | 89 | 91 | 95 |
 | **two RGB cameras** (triangulated + both 2D) | 41 | 52 | 61 | 76 | 84 | 91 | 95 | 99 | 100 |
-| ceiling: dataset 3D hand annotation, one camera | 42 | 50 | 55 | 71 | 84 | 94 | 98 | 98 | 99 |
+| ceiling: dataset 3D hand annotation, one camera | 42 | 50 | 55 | 71 | 84 | 94 | 98 | 99 | 99 |
 
 - **Two RGB cameras meet the targets at 20%, 30% and 50%** (52, 61, 84 against 35, 60, 80) and
   reach 91% at 60% [85-96], where the target was 100. They match the model fed with the dataset's
@@ -312,7 +312,7 @@ progress from motion onset, unseen subjects. Brackets: 95% interval over recordi
 
 *Figure: `final_headline_all_onset`.*
 
-On all samples of unseen subjects: one RGB camera 50 / 55 / 73 / 81%, one RGB-D camera 50 / 56 /
+On all samples of unseen subjects: one RGB camera 50 / 55 / 73 / 81%, one RGB-D camera 51 / 56 /
 74 / 84%, two RGB cameras 55 / 62 / 80 / 90% at 20 / 30 / 50 / 60% of the reach. The layout-only
 model scores 41% throughout and chance is 26%. Accuracy on all samples and on hard samples is
 within 1 to 4 points from 20% of the reach on, which is what a model that does not lean on the

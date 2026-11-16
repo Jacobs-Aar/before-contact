@@ -1,0 +1,5 @@
+Input,no remedy,inverse weights,layout model in the loss,resampled distractors
+"one RGB camera, 2D",+21,+9,+4,-3
+"one RGB camera, learned lift",+17,+9,+9,+7
+"one RGB-D camera, depth lift",+11,+2,+2,+2
+"two RGB cameras, triangulated",+6,-5,-5,-4

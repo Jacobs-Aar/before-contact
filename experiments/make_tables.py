@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 import evalkit as ek
+from before_contact import dexycb
 from before_contact.stream import PROGRESS
 
 DOCS, TAB = Path("docs"), Path("docs/figures/tables")
@@ -25,6 +26,39 @@ HEAD = ("rgb_2d_lift", "rgbd_all", "two_tri_2d")
 SINGLE = (("rgb_2d", "one RGB camera, 2D"), ("rgb_lift", "one RGB camera, learned lift"), ("rgbd_depth", "one RGB-D camera, depth lift"), ("two_tri", "two RGB cameras, triangulated"))
 SHORT = {"resample": "resampled distractors", "loss": "layout model in the loss", "weights": "inverse-layout weights", "none": "no remedy"}
 TARGETS = {0.2: 35, 0.3: 60, 0.5: 80, 0.6: 100}
+HIST_INPUTS = (("rgb2d", "one RGB camera, 2D"), ("lift3d", "one RGB camera, learned lift"), ("depth3d", "one RGB-D camera, depth lift"), ("tri3d", "two RGB cameras, triangulated"))
+HIST_VARIANTS = (("recurrent", "recurrent: every frame so far (in use)"), ("static, 8 frames from the start", "fixed: 8 frames spread from the first frame to now"),
+                 ("static, last 8 frames", "fixed: the last 8 frames (0.27 s)"), ("current frame only", "fixed: the current frame only"))
+SLIDE_Q = (0.2, 0.3, 0.5, 0.6, 0.8)                      # columns of the compact tables for slides
+INK, MUTED, GRID = "#0b0b0b", "#6b6a66", "#e4e3de"
+
+
+def table_png(name: str, title: str, header: list[str], rows: list[list[str]], note: str = "", bold_rows=(), widths=None) -> None:
+    """A table as an image for slides (PNG) plus the same cells as CSV."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    widths = widths or [max(len(str(r[c])) for r in [header] + rows) + 2 for c in range(len(header))]
+    widths[0] += max(0.0, max(len(note) * 0.66, len(title) * 1.0) + 2 - sum(widths))      # keep the title and the note inside the image
+    W = sum(widths) * 0.095 + 0.4
+    fig = plt.figure(figsize=(W, 0.36 * (len(rows) + 1) + 0.75 + (0.3 if note else 0)), facecolor="white")
+    ax = fig.add_axes([0, 0, 1, 1]); ax.axis("off"); ax.set_xlim(0, sum(widths)); ax.set_ylim(-(len(rows) + 1) - (1.0 if note else 0.3), 1.6)
+    ax.text(0.5, 0.9, title, fontsize=11, fontweight="bold", color=INK, va="center")
+    x0 = np.concatenate([[0], np.cumsum(widths)])
+    for r, cells in enumerate([header] + rows):
+        y = -r - 0.5
+        if r > 0:
+            ax.plot([0.3, sum(widths) - 0.3], [-r, -r], color=INK if r == 1 else GRID, linewidth=1.0 if r == 1 else 0.6)
+        for c, cell in enumerate(cells):
+            left = c == 0
+            ax.text(x0[c] + 0.5 if left else x0[c + 1] - 0.8, y, str(cell), ha="left" if left else "right", va="center", fontsize=9.5,
+                    color=MUTED if r == 0 else INK, fontweight="bold" if (r - 1) in bold_rows else "normal")
+    if note:
+        ax.text(0.5, -(len(rows) + 1) - 0.5, note, fontsize=7.5, color=MUTED, va="center")
+    (TAB / "slides").mkdir(parents=True, exist_ok=True)
+    fig.savefig(TAB / "slides" / f"{name}.png", dpi=300); plt.close(fig)
+    with open(TAB / "slides" / f"{name}.csv", "w", newline="") as f:
+        csv.writer(f).writerows([header] + rows)
 PCT = [f"{100 * q:.0f}%" for q in PROGRESS]
 
 
@@ -153,13 +187,54 @@ def main(gen: str) -> None:
         e = json.loads(pe.read_text())
         L += ["## 9. 3D error of the reaching hand's centre (unseen subjects, annotated frames)", "", "| how 3D is obtained | median (cm) | 90th percentile (cm) | frames |", "|---|---|---|---|"]
         L += [f"| {n} | {e[k]['median']:.1f} | {e[k]['p90']:.1f} | {e[k]['frames']} |" for k, n in (("lift", "one RGB camera: learned lift"), ("depth", "one RGB-D camera: depth image"), ("tri", "two RGB cameras: triangulation"))] + [""]
+    # ------------------------------------------------------------------ timing in seconds
+    secs, timing = (0.5, 0.4, 0.3, 0.2, 0.1), []
+    L += ["## 10. Timing in seconds (unseen subjects)", "",
+          f"Accuracy at a fixed time before contact, counting only frames at or after motion onset. The median reach lasts "
+          f"{np.median((ctx.cam.length - ctx.on_cam) / dexycb.FPS):.2f} s from onset to contact. \"Decided for good\" = the share of the reach after which the "
+          "prediction (seeds combined) is on the target and never leaves it; \"never\" = still wrong at the last frame before contact.", "",
+          "| sensors | samples | " + " | ".join(f"{x:g} s before" for x in secs) + " | decided for good, median | never |", "|---|---|" + "---|" * (len(secs) + 2)]
+    for rid in HEAD:
+        p, lvl = P[ek.HEADLINE][rid]
+        ds, g, on, _ = ctx.view(lvl)
+        top = ek.gm(*p).argmax(-1) == ds.y[:, None]
+        settle = []
+        for i in range(ds.M):
+            wrong = np.flatnonzero(~top[i, : ds.length[i]])
+            first = 0 if len(wrong) == 0 else wrong[-1] + 1
+            settle.append(np.inf if first >= ds.length[i] else max(0.0, (first - on[i]) / max(1, ds.length[i] - on[i])))
+        settle = np.array(settle)
+        for name, mask in (("hard", ~g), ("all", np.ones(ds.M, bool))):
+            acc = []
+            for x in secs:
+                k = int(round(x * dexycb.FPS)); ok = mask & (ds.length - k >= on)
+                acc.append(100 * ek.credit(p[:, ok], ds.subset(ok), (ds.length - k)[ok][:, None]).mean())
+            timing.append((row(rid)["sensor"], name, acc, 100 * np.median(settle[mask]), 100 * np.isinf(settle[mask]).mean()))
+            L.append(f"| {row(rid)['sensor']} | {name} ({int(mask.sum())}) | " + " | ".join(f"{a:.0f}" for a in acc) + f" | {timing[-1][3]:.0f}% of the reach | {timing[-1][4]:.0f}% |")
+    L.append("")
+
+    # ------------------------------------------------------------------ history study (development folds)
+    log = Path("results/dev/log.jsonl")
+    hist = {}
+    if log.exists():
+        hist = {r["name"]: r for r in map(json.loads, log.read_text().splitlines()) if r["name"].startswith("history | ")}
+    if hist:
+        L += ["## 11. How the history is supplied (development folds, not the test subjects)", "",
+              "The recurrent model reads every frame from the first recorded one to the current one. It is compared with models given a fixed set of "
+              "frames instead. Subject-wise cross-validation inside the training subjects, 2 seeds, layout model in the loss, recording axis, hard samples "
+              "(`experiments/g27_history.py`).", ""] + hdr("input | model")
+        for key, name in HIST_INPUTS:
+            for v, vn in HIST_VARIANTS:
+                if f"history | {key} | {v}" in hist:
+                    L.append(f"| {name} | {vn} | " + " | ".join(f"{100 * x:.1f}" for x in hist[f"history | {key} | {v}"]["hard"]) + " |")
+        L.append("")
     L += ["## Configuration", "", "```json", json.dumps(meta, indent=1), "```", ""]
     (DOCS / "final_results.md").write_text("\n".join(L))
 
     # ------------------------------------------------------------------ LaTeX
     def tex(path: str, caption: str, label: str, rows: list[tuple[str, str, dict]], with_ci: bool = False) -> None:
         cols = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
-        out = ["\\begin{table*}[t]", "\\centering", "\\small", f"\\caption{{{caption}}}", f"\\label{{{label}}}", "\\begin{tabular}{ll" + "r" * len(cols) + "}", "\\toprule",
+        out = ["\\begin{table*}[t]", "\\centering", "\\small", f"\\caption{{{caption}}}", f"\\label{{{label}}}", "\\resizebox{\\textwidth}{!}{", "\\begin{tabular}{ll" + "r" * len(cols) + "}", "\\toprule",
                "Sensors & Input & " + " & ".join(f"{100 * q:.0f}\\%" for q in cols) + " \\\\", "\\midrule"]
         prev = None
         for sensor, label_, s in rows:
@@ -168,7 +243,7 @@ def main(gen: str) -> None:
             cells = [f"{100 * s['mean'][PROGRESS.index(q)]:.1f}" + (f"\\,{{\\scriptsize$\\pm${100 * (s['hi'][PROGRESS.index(q)] - s['lo'][PROGRESS.index(q)]) / 2:.0f}}}" if with_ci else "") for q in cols]
             out.append(f"{sensor if sensor != prev else ''} & {label_} & " + " & ".join(cells) + " \\\\")
             prev = sensor
-        out += ["\\bottomrule", "\\end{tabular}", "\\end{table*}", ""]
+        out += ["\\bottomrule", "\\end{tabular}}", "\\end{table*}", ""]
         (TAB / path).write_text("\n".join(out).replace("%", "\\%").replace("\\\\%", "\\%"))
 
     esc = lambda s: s.replace("&", "\\&")
@@ -184,6 +259,60 @@ def main(gen: str) -> None:
             for g in ("predictable", "hard"):
                 bias.append((name, f"{SHORT[m]}, {g}", row(rid, m)["onset"][g]))
     tex("bias_remedies.tex", "Bias remedies: accuracy (\\%) on predictable and hard samples of unseen subjects for each single input (0\\% = motion onset).", "tab:bias", bias)
+    # ------------------------------------------------------------------ compact tables for slides (PNG + CSV)
+    qi = [PROGRESS.index(q) for q in SLIDE_Q]
+    qh = [f"{100 * q:.0f}%" for q in SLIDE_Q]
+    short = {"rgb_2d_lift": "One RGB camera", "rgbd_all": "One RGB-D camera", "two_tri_2d": "Two RGB cameras", "gt_3d": "Ceiling: dataset 3D hand"}
+    cells = lambda s: [f"{100 * s['mean'][i]:.0f}" for i in qi]
+    v1 = Path("results/v1/summary_layout.csv")
+    first = []
+    if v1.exists():
+        vr = [float(r["acc_mean"]) for r in csv.DictReader(open(v1)) if r["split"] == "test" and r["method"] == "arm+hand" and r["num_frames"] == "8" and r["subset"] == "hard"]
+        first = [["First version (recording axis)"] + [f"{100 * vr[i]:.0f}" for i in qi]]
+    tgt = [["Target set at the start"] + [f"{TARGETS[q]}" if q in TARGETS else "" for q in SLIDE_Q]]
+    for g, title in (("hard", "Accuracy (%) on hard samples, unseen subjects"), ("all", "Accuracy (%) on all samples, unseen subjects")):
+        body = [[short[i]] + cells(row(i)["onset"][g]) for i in short]
+        extra = (tgt + first) if g == "hard" else [["Object layout only (no person)"] + cells(row("layout_cam", "none")["onset"]["all"])]
+        table_png(f"main_{g}", title, ["Reach completed"] + qh, extra + body, bold_rows=[len(extra) + 2],
+                  note=f"Mean of {len(meta['seeds'])} seeds. Reach completed is measured from the moment the hand starts to move. 95% interval about ±7 (one camera), ±9 (two cameras).")
+    gaps = []
+    for i in HEAD:
+        ds, g, on, cluster = ctx.view(P[ek.HEADLINE][i][1])
+        mean, _ = ek.bootstrap_gap(ek.credit(P[ek.HEADLINE][i][0], ds, ek.cut_onset(ds.length, on)).mean(0), g, cluster)
+        gaps.append([short[i]] + [f"{100 * mean[k]:+.0f}" for k in qi])
+    r = row("rgb_2d", "none")
+    gaps.append(["No remedy (one RGB camera, 2D)"] + [f"{100 * (r['onset']['predictable']['mean'][k] - r['onset']['hard']['mean'][k]):+.0f}" for k in qi])
+    table_png("layout_gap", "Layout advantage left: predictable minus hard accuracy (points)", ["Reach completed"] + qh, gaps,
+              note="0 = the model does no better where the table layout gives the answer away. 95% interval about ±10 points.")
+    table_png("predictable_hard_all", "The same models on predictable, hard and all samples (accuracy %, unseen subjects)", ["Reach completed"] + qh,
+              [[f"{short[i]}: {g}"] + cells(row(i)["onset"][g]) for i in HEAD for g in ("predictable", "hard", "all")],
+              note="Predictable = the layout alone points at the target; hard = it points at another object.")
+    table_png("seconds_before_contact", "Accuracy (%) at a fixed time before contact, hard samples", ["Time before contact"] + [f"{x:g} s" for x in secs] + ["decided for good by"],
+              [[short[rid]] + [f"{a:.0f}" for a in t[2]] + [f"{t[3]:.0f}% of reach"] for rid, t in zip(HEAD, [t for t in timing if t[1] == "hard"])],
+              note="Decided for good = median share of the reach after which the prediction is right and never changes again.")
+    if pe.exists():
+        table_png("hand_position_error", "How well each set-up locates the hand in 3D", ["Set-up", "median error", "90th percentile"],
+                  [[n, f"{e[k]['median']:.1f} cm", f"{e[k]['p90']:.1f} cm"] for k, n in (("lift", "One RGB camera: learned lift"), ("depth", "One RGB-D camera: depth image"), ("tri", "Two RGB cameras: triangulation"))])
+    if hist:
+        hq = [1, 2, 4, 6]
+        table_png("history_study", "How the history is supplied (hard samples, development folds, accuracy %)", ["Input / model"] + [f"{100 * PROGRESS[i]:.0f}%" for i in hq],
+                  [[f"{name}: {vn.split(':')[0] if v == 'recurrent' else vn.replace('fixed: ', '')}"] + [f"{100 * hist[f'history | {key} | {v}']['hard'][i]:.0f}" for i in hq]
+                   for key, name in HIST_INPUTS for v, vn in HIST_VARIANTS], note="Recurrent = reads every frame from the first one to now (the model in use).")
+    idx = [r for r in SINGLE]
+    table_png("bias_remedies_gap", "Layout advantage by training scheme (points, mean over 10-60% of the reach)", ["Input", "no remedy", "inverse weights", "layout model in the loss", "resampled distractors"],
+              [[name] + [f"{100 * (np.array(row(rid, m)['onset']['predictable']['mean'][:6]) - np.array(row(rid, m)['onset']['hard']['mean'][:6])).mean():+.0f}" for m in ("none", "weights", "loss", "resample")] for rid, name in idx])
+    readme = ["# Tables", "", "Generated by `experiments/make_tables.py` from the saved predictions; do not edit by hand.", "",
+              "| file | use | content |", "|---|---|---|",
+              "| `final_long.csv` | analysis | every row, split, remedy, axis and sample group with seed spread and intervals, one line per number |",
+              "| `*.tex` | report | `\\input{}`-ready `table*` environments; they need `booktabs` and `graphicx` (tables are scaled to the text width) |",
+              "| `main_hard_onset.tex` | report | main table: hard samples, unseen subjects, with interval half-widths |",
+              "| `main_predictable_onset.tex` | report | the same models on predictable samples |",
+              "| `main_all_onset.tex` | report | the same models on all samples |",
+              "| `main_hard_recording.tex` | report appendix | hard samples on the recording axis |",
+              "| `bias_remedies.tex` | report appendix | every single input with every training scheme, predictable and hard |",
+              "| `bias_gap.csv`, `before_motion_*.csv` | analysis | data behind `bias_gap_summary` and `time_before_motion_*` |",
+              "| `slides/*.png` + `.csv` | slides | compact tables as images (300 dpi) with the same cells as CSV for pasting into a slide table |", ""]
+    (TAB / "README.md").write_text("\n".join(readme))
     print("written", DOCS / "final_results.md", "and", TAB)
 
 

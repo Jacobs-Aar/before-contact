@@ -1,0 +1,6 @@
+Reach completed,20%,30%,50%,60%,80%
+Object layout only (no person),41,41,41,41,42
+One RGB camera,50,55,73,81,89
+One RGB-D camera,51,56,74,84,92
+Two RGB cameras,55,62,80,90,98
+Ceiling: dataset 3D hand,50,54,80,92,99

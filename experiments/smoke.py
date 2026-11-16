@@ -1,3 +1,4 @@
+"""Smoke test of the streaming pipeline on the development folds: layout groups, layout-only model, first feature sets."""
 import time, numpy as np
 from before_contact.config import load_config
 from before_contact import stream, dev
