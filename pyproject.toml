@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "before-contact"
 version = "0.1.0"
-description = "Early prediction of human-object interactions from sparse video frames (CMU 16-824 course project)"
+description = "Early prediction of which object a person will grasp, from video, before contact (CMU 16-824 course project)"
 requires-python = ">=3.10"
 dependencies = [
     "torch",
