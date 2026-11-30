@@ -4,6 +4,7 @@
     BC_STUDENT_HIDDEN=16 ...        student width (default 32); one width per process / GPU job
     PYTHONPATH=experiments python experiments/distill.py table [input | best]      # rebuild the tables only
     PYTHONPATH=experiments python experiments/distill.py readme [input | best]     # print the README tables
+    PYTHONPATH=experiments python experiments/distill.py summary                   # one row per teacher, all teachers
 
     input       rgb2d | lift3d | depth3d | tri3d, or "best" (default): the teacher with the highest mean
                 hard-sample accuracy in results/teacher/check.json (written by experiments/teacher.py check)
@@ -74,6 +75,8 @@ HIDDEN = int(os.environ.get("BC_STUDENT_HIDDEN", "32"))
 SEEDS = tuple(int(s) for s in os.environ.get("BC_DISTILL_SEEDS", "0").split(","))
 TAG = os.environ.get("BC_DISTILL_TAG", "")           # output folder suffix, e.g. "_5seeds" -> results/distill/<input>_5seeds
 TEMP, ALPHA, BETA, GAMMA = 2.0, 0.5, 1.0, 1.0      # KD temperature, output-term share of the label mix, feature weight, relation weight
+# How the two no-teacher baselines are shown in tables (their keys stay "plain" and "label")
+DISPLAY = {"plain": "no teacher: plain CE (`plain`)", "label": "no teacher: CE + layout model (`label`)"}
 
 
 class Taps:
@@ -302,7 +305,7 @@ def width_table(rows: list[dict], teacher: dict | None = None, per_seed_width: i
     lines = ["| " + " | ".join(head) + " |", "|---|" + "---|" * (len(head) - 1)]
     if teacher is not None:
         lines.append(f"| *teacher (h{teacher['hidden']}, {teacher['params']:,}): {hm(teacher):.1f}* |" + " |" * (len(head) - 1))
-    lines += ["| `" + o + "` | " + " | ".join(c[i] for c in cols) + " |" for i, o in enumerate(objs)]
+    lines += ["| " + DISPLAY.get(o, f"`{o}`") + " | " + " | ".join(c[i] for c in cols) + " |" for i, o in enumerate(objs)]
     return lines
 
 
@@ -319,6 +322,42 @@ def readme_tables(key: str) -> str:
         smallest = min(r["hidden"] for r in five)
         parts += ["", "Five seeds, mean ± standard deviation:", ""] + width_table(five, per_seed_width=smallest)
     return "\n".join(parts)
+
+
+def cross_teacher_summary(keys=("tri3d", "depth3d", "lift3d", "rgb2d")) -> str:
+    """One row per teacher: how small a student can get, what the layout model in the loss is worth,
+    and what distillation does at the smallest size (five seeds)."""
+    names = {"rgb2d": "one RGB camera, 2D", "lift3d": "one RGB camera, learned 3D lift", "depth3d": "one RGB-D camera", "tri3d": "two RGB cameras"}
+    hm = lambda r: 100 * float(np.mean(r["hard"]))
+    seeds = lambda r: 100 * np.array(r["per_seed_mean"]["hard"])
+    best_obj = ("logit_kl", "logit_l2", "feat_l2", "feat_cos", "logit_kl+feat_l2")
+    lines = ["| teacher | teacher score | no teacher (CE + layout model): h64 / h32 / h16, 1 seed | "
+             "plain CE minus CE + layout model: h16-h4, 5 seeds | h4, no teacher (CE + layout model), 5 seeds | "
+             "h4, best distillation, 5 seeds |", "|---|---|---|---|---|---|"]
+    for key in keys:
+        base, five = Path("results/distill") / key, Path("results/distill") / f"{key}_5seeds"
+        if not (base / "teacher.json").exists() or not list(five.glob("rows_h*.json")):
+            continue
+        teacher = json.loads((base / "teacher.json").read_text())
+        one = {(r["hidden"], r["objective"]): r for p in base.glob("rows_h*.json") for r in json.loads(p.read_text())}
+        fv = {(r["hidden"], r["objective"]): r for p in five.glob("rows_h*.json") for r in json.loads(p.read_text())}
+        lab = " / ".join(f"{hm(one[w, 'label']):.1f}" if (w, "label") in one else "-" for w in (64, 32, 16))
+        small = [w for w in (16, 8, 4) if (w, "plain") in fv and (w, "label") in fv]
+        pl = np.mean([seeds(fv[w, "plain"]).mean() - seeds(fv[w, "label"]).mean() for w in small]) if small else float("nan")
+        if (4, "label") in fv:
+            s = seeds(fv[4, "label"])
+            h4 = f"{s.mean():.1f} ± {s.std():.1f} (lowest {s.min():.0f})"
+        else:
+            h4 = "-"
+        cands = [(seeds(fv[4, o]).mean(), o) for o in best_obj if (4, o) in fv]
+        if cands:
+            m, o = max(cands)
+            s = seeds(fv[4, o])
+            bd = f"`{o}` {s.mean():.1f} ± {s.std():.1f} (lowest {s.min():.0f})"
+        else:
+            bd = "-"
+        lines.append(f"| `{key}` ({names[key]}) | {hm(teacher):.1f} | {lab} | {pl:+.1f} | {h4} | {bd} |")
+    return "\n".join(lines)
 
 
 def write_table(key: str) -> None:
@@ -373,6 +412,9 @@ if __name__ == "__main__":
         sys.exit(0)
     if args and args[0] == "readme":
         print(readme_tables(resolve(args[1] if len(args) > 1 else "best")))
+        sys.exit(0)
+    if args and args[0] == "summary":
+        print(cross_teacher_summary())
         sys.exit(0)
     key = args[0] if args else "best"
     objectives = args[1:] or list(OBJECTIVES)

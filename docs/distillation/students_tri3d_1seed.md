@@ -11,8 +11,8 @@ Best value in each column in **bold**, second best <ins>underlined</ins> (ties s
 | objective | h64 (77,762) | h32 (21,474) | h16 (6,386) | h8 (2,106) | h4 (782) | mean over sizes |
 |---|---|---|---|---|---|---|
 | *teacher (h128, 294,786): 75.6* | | | | | | |
-| `plain` | 69.3 | 69.0 | 68.5 | 65.8 | 56.4 | 65.8 |
-| `label` | 74.5 | 75.1 | 70.9 | 71.9 | 64.7 | 71.4 |
+| no teacher: plain CE (`plain`) | 69.3 | 69.0 | 68.5 | 65.8 | 56.4 | 65.8 |
+| no teacher: CE + layout model (`label`) | 74.5 | 75.1 | 70.9 | 71.9 | 64.7 | 71.4 |
 | `logit_kl` | 73.7 | 75.0 | <ins>72.9</ins> | 70.3 | 66.2 | 71.6 |
 | `logit_l2` | 73.1 | 73.0 | **73.3** | 69.0 | 66.9 | 71.1 |
 | `feat_l2` | 75.1 | **75.7** | 72.4 | **72.4** | <ins>67.8</ins> | **72.7** |

@@ -195,20 +195,40 @@ the relations between candidates?
 **Short answer.**
 
 1. **A student 14 times smaller matches the teacher without any distillation.** At 21K parameters
-   (hidden size 32) the student trained the normal way scores 75.1% against the teacher's 75.6%
-   (hard samples, mean over the reach) and runs about 5 times faster on a CPU.
+   (hidden size 32) the student trained the normal way scores 75.1% against the two-camera teacher's
+   75.6% (hard samples, mean over the reach) and runs about 5 times faster on a CPU. For the other
+   three teachers the 4 times smaller student (hidden 64) is within 0.4 to 1.7 points of its teacher.
 2. **Accuracy starts to drop at about 6K parameters** (hidden 16, about 4 points down) and breaks
    down at 782 parameters (hidden 4).
-3. **Distillation brings no measurable gain from 77K down to 2K parameters** (5 seeds at the small
-   sizes: every objective within about 1 point of training without a teacher).
-4. **At 782 parameters distillation makes training reliable rather than better.** Without a
-   teacher, 2 of 5 runs collapse (47% and 52%); with output distillation (KL or L2 on the logits) or
-   cosine feature distillation, none of 5 runs does (65 to 69%). The best runs are equally good
-   either way.
+3. **Distillation brings no measurable gain, for any of the four teachers.** With five seeds at the
+   small sizes, every objective is within about 2 points of training the same student without a
+   teacher. The largest consistent gain is about 1 point (the one-camera learned-lift teacher); for
+   the RGB-D teacher distillation is never better.
+4. **One exception: the two-camera student at 782 parameters**, where distillation makes training
+   reliable rather than better. Without a teacher, 2 of 5 runs collapse (47% and 52%); with output
+   distillation (KL or L2 on the logits) or cosine feature distillation, none of 5 runs does (65 to
+   69%), and the best runs are equally good either way. Students of the other three teachers do not
+   collapse at that size.
 5. **The layout remedy matters more than distillation.** A student trained with plain cross-entropy
-   (no layout model in the loss) is worse on hard samples at every size (2 to 8 points with one seed,
-   4 to 5 with five), and it again leans on the table layout (5 to 16 points better on predictable
-   than on hard samples).
+   (no layout model in the loss) is about 4 points worse on hard samples for the two-camera and
+   one-camera 2D teachers and 2.5 for RGB-D (five seeds, small sizes); only for the learned-lift input
+   does it make no difference. Without it the students lean on the table layout again (up to 19 points
+   better on predictable than on hard samples).
+
+
+### Names used below
+
+Every student is trained from scratch. The two **baselines have no teacher**; they differ only in
+the loss:
+
+| shown as | key | training loss |
+|---|---|---|
+| **no teacher: plain CE** | `plain` | cross-entropy between the student's scores and the object that is picked up: ordinary training |
+| **no teacher: CE + layout model** | `label` | the same cross-entropy, but the frozen layout-only model's log-probabilities are added to the student's scores during training (Part 1's remedy, also used to train the teacher). The student then gains nothing from learning where targets usually sit and has to learn from the person. The layout model is removed at test time. |
+| **every distillation objective** (`logit_kl`, `feat_cos`, ...) | | the *CE + layout model* loss plus a term that pulls the student towards the teacher (described in section 3) |
+
+So *CE + layout model* is the fair no-teacher reference for the distillation rows (same loss, minus
+the teacher), and *plain CE* shows what the layout remedy itself is worth.
 
 ## How it was done
 
@@ -251,7 +271,8 @@ with a smaller hidden size:
 | smaller by | | 3.8x | 14x | 46x | 140x | 377x |
 | CPU time per sequence (ms, one thread, features included) | 11.8 | 4.6 | 2.2 | 1.9 | 1.4 | 1.25 |
 
-Below h32 the CPU time hardly falls: computing the per-candidate features costs about 1.2 ms per
+Counts are for the 3D inputs; the 2D input has 400 to 1,600 fewer parameters at each size. Below
+h32 the CPU time hardly falls: computing the per-candidate features costs about 1.2 ms per
 sequence whatever the model size.
 
 ### 3. Distillation objectives
@@ -265,8 +286,8 @@ already the debiased model).
 
 | type | objective | what the student is trained on |
 |---|---|---|
-| baseline | `plain` | **raw student training**: plain cross-entropy on the labels; no teacher, no layout model in the loss |
-| baseline | `label` | raw student with the teacher's recipe: label loss with the layout model in the logits; no teacher |
+| baseline | no teacher: plain CE (`plain`) | **raw student training**: plain cross-entropy on the labels; no teacher, no layout model in the loss |
+| baseline | no teacher: CE + layout model (`label`) | raw student with the teacher's recipe: cross-entropy with the layout model's log-probabilities added to the scores; no teacher |
 | output (response) | `logit_kl` | + KL divergence from the teacher's distribution over the candidates at every frame, temperature 2 (Hinton et al.); mixed half and half with the label loss |
 | output (response) | `logit_l2` | + L2 between the logits, each centred over the valid candidates; mixed half and half with the label loss |
 | feature (hint) | `feat_l2` | + L2 between the student's hidden states (through a learned linear projection to the teacher's width) and the teacher's, after the first GRU and before the scoring head (FitNets) |
@@ -284,12 +305,13 @@ plain small model. No weight was tuned (temperature 2, mix 0.5, feature and rela
 
 All numbers: unseen subjects (8 and 9), onset axis, hard samples, mean accuracy over 10 to 90% of
 the reach. Students are trained on all training subjects and scored once on the test subjects; there
-are no dev-fold versions in this part.
+are no dev-fold versions in this part. The detailed tables are for the best teacher, the two-camera
+model (`tri3d`); the other three teachers follow in [their own section](#the-other-three-teachers).
 
-### Sweep over sizes and objectives (one seed per cell)
+### Two-camera teacher: sweep over sizes and objectives (one seed per cell)
 
 Teacher: 75.6. Full tables, with every reach completion and the predictable/hard gap:
-[`docs/distillation/students_1seed.md`](docs/distillation/students_1seed.md).
+[`docs/distillation/students_tri3d_1seed.md`](docs/distillation/students_tri3d_1seed.md).
 
 In each column the best value is in **bold** and the second best is <ins>underlined</ins> (ties share the mark);
 *mean over sizes* averages each objective over the sizes in the table. The marks show the order
@@ -298,8 +320,8 @@ only: with one seed, differences of 1 to 2 points are noise.
 | objective | h64 (77,762) | h32 (21,474) | h16 (6,386) | h8 (2,106) | h4 (782) | mean over sizes |
 |---|---|---|---|---|---|---|
 | *teacher (h128, 294,786): 75.6* | | | | | | |
-| `plain` | 69.3 | 69.0 | 68.5 | 65.8 | 56.4 | 65.8 |
-| `label` | 74.5 | 75.1 | 70.9 | 71.9 | 64.7 | 71.4 |
+| no teacher: plain CE (`plain`) | 69.3 | 69.0 | 68.5 | 65.8 | 56.4 | 65.8 |
+| no teacher: CE + layout model (`label`) | 74.5 | 75.1 | 70.9 | 71.9 | 64.7 | 71.4 |
 | `logit_kl` | 73.7 | 75.0 | <ins>72.9</ins> | 70.3 | 66.2 | 71.6 |
 | `logit_l2` | 73.1 | 73.0 | **73.3** | 69.0 | 66.9 | 71.1 |
 | `feat_l2` | 75.1 | **75.7** | 72.4 | **72.4** | <ins>67.8</ins> | **72.7** |
@@ -314,16 +336,16 @@ With one seed the distillation rows look 1 to 4 points better than `label` at th
 objective at a given size starts from the same initialisation, so one unlucky `label` run would make
 them all look good. That is what the five-seed run below checks.
 
-### Five seeds at the small sizes
+### Two-camera teacher: five seeds at the small sizes
 
 Mean ± standard deviation over seeds 0 to 4 (full table, including the paired comparison against
-`label` seed by seed: [`docs/distillation/students_5seeds.md`](docs/distillation/students_5seeds.md)).
+`label` seed by seed: [`docs/distillation/students_tri3d_5seeds.md`](docs/distillation/students_tri3d_5seeds.md)).
 Same marks as above, ranked by the mean:
 
 | objective | h16 (6,386) | h8 (2,106) | h4 (782) | mean over sizes | h4, each seed |
 |---|---|---|---|---|---|
-| `plain` | 67.5 ± 1.1 | 64.9 ± 0.8 | 56.2 ± 4.8 | 62.9 | 56 57 62 57 48 |
-| `label` | 71.3 ± 0.7 | <ins>69.9 ± 1.7</ins> | 59.9 ± 8.8 | 67.0 | 65 68 68 52 47 |
+| no teacher: plain CE (`plain`) | 67.5 ± 1.1 | 64.9 ± 0.8 | 56.2 ± 4.8 | 62.9 | 56 57 62 57 48 |
+| no teacher: CE + layout model (`label`) | 71.3 ± 0.7 | <ins>69.9 ± 1.7</ins> | 59.9 ± 8.8 | 67.0 | 65 68 68 52 47 |
 | `logit_kl` | 71.2 ± 1.0 | **70.3 ± 1.1** | <ins>66.7 ± 0.9</ins> | <ins>69.4</ins> | 66 67 65 68 68 |
 | `logit_l2` | <ins>71.4 ± 1.2</ins> | 69.6 ± 0.9 | 66.2 ± 0.7 | 69.1 | 67 67 66 65 66 |
 | `feat_l2` | 71.2 ± 0.7 | **70.3 ± 1.1** | 60.0 ± 15.1 | 67.1 | 68 67 67 68 30 |
@@ -339,7 +361,157 @@ Same marks as above, ranked by the mean:
 - **Plain L2 on features is unstable at h4:** one of five runs ended at 30% (near chance). The
   cosine version, which ignores the scale of the features, did not fail.
 
-### Reliance on the table layout
+### The other three teachers
+
+The same one-seed sweep and five-seed check for the RGB-D, the one-camera learned-lift and the
+one-camera 2D teachers. One row per teacher (the two-camera row repeats the results above):
+
+| teacher | teacher score | no teacher (CE + layout model): h64 / h32 / h16, 1 seed | plain CE minus CE + layout model: h16-h4, 5 seeds | h4, no teacher (CE + layout model), 5 seeds | h4, best distillation, 5 seeds |
+|---|---|---|---|---|---|
+| `tri3d` (two RGB cameras) | 75.6 | 74.5 / 75.1 / 70.9 | -4.1 | 59.9 ± 8.8 (lowest 47) | `feat_cos` 67.4 ± 1.3 (lowest 65) |
+| `depth3d` (one RGB-D camera) | 71.1 | 69.4 / 67.5 / 66.6 | -2.5 | 64.6 ± 1.5 (lowest 62) | `feat_cos` 64.7 ± 1.0 (lowest 64) |
+| `lift3d` (one RGB camera, learned 3D lift) | 67.3 | 66.1 / 65.4 / 64.4 | -0.3 | 59.4 ± 0.9 (lowest 58) | `logit_kl+feat_l2` 60.1 ± 0.8 (lowest 59) |
+| `rgb2d` (one RGB camera, 2D) | 66.6 | 66.2 / 64.7 / 65.5 | -3.9 | 61.0 ± 0.9 (lowest 60) | `logit_kl+feat_l2` 61.8 ± 0.4 (lowest 61) |
+
+*Teacher score*: the teacher's hard-sample mean. *No teacher (CE + layout model)*: the `label`
+students at h64, h32 and h16 (one seed). *Plain CE minus CE + layout model*: what dropping the layout
+model costs (five seeds, averaged over h16, h8 and h4). *h4*: the 782-parameter students over five
+seeds, with the lowest seed, without a teacher and with the best distillation objective.
+
+- **Small students nearly match every teacher.** Without a teacher, the h64 students are within 0.4
+  (one-camera 2D) to 1.7 points (RGB-D) of their teacher; at h16 (6K parameters, five seeds) they are
+  1.6 (one-camera 2D) to 4.3 points (two-camera) below it.
+- **Distillation helps none of them by more than about a point.** Five seeds, paired with training
+  the same student without a teacher (same seeds):
+  - RGB-D: every objective equal or worse at every size (-2.3 to +0.1 points); logit L2 is worse on 4
+    or 5 of 5 seeds at every size.
+  - One-camera 2D: -1.8 to -0.4 at h16, -1.1 to +0.1 at h8, -0.1 to +0.8 at h4.
+  - One-camera learned lift: the only consistent gain. `logit_kl` and `logit_kl+feat_l2` are +0.5 to
+    +0.9 at every size (better on 3 or 4 of 5 seeds); `logit_l2` and `feat_l2` reach +1.3 at h16 (5 of
+    5 seeds) but are -0.5 to +0.7 at the smaller sizes.
+- **No collapse outside the two-camera input.** At h4 the students without a teacher vary by ±0.9 to
+  ±1.5 points (lowest seed 58 to 62), so there is nothing for distillation to stabilise. A possible
+  reason, not tested: the two-camera data has one sample per recording rather than one per camera and
+  trains for 40 epochs, so its students get a quarter of the updates of the one-camera students
+  (80 epochs) and half of those of the RGB-D students.
+- **The layout model matters for three of the four inputs.** Dropping it costs 4.1 points (two-camera),
+  3.9 (one-camera 2D), 2.5 (RGB-D) and 0.3 (learned lift) on hard samples. The learned-lift teacher
+  itself leans on the layout (7.8 points better on predictable than on hard samples; the other
+  teachers -1.8 to +3.8), and its students keep +3 to +7 even with the layout model in the loss.
+
+<details>
+<summary><b>RGB-D teacher (<code>depth3d</code>): every size and objective</b></summary>
+
+One seed per cell (teacher `depth3d`):
+
+| objective | h64 (77,762) | h32 (21,474) | h16 (6,386) | h8 (2,106) | h4 (782) | mean over sizes |
+|---|---|---|---|---|---|---|
+| *teacher (h128, 294,786): 71.1* | | | | | | |
+| no teacher: plain CE (`plain`) | 66.8 | 66.4 | 66.8 | 63.2 | 61.1 | 64.9 |
+| no teacher: CE + layout model (`label`) | 69.4 | 67.5 | 66.6 | 66.4 | **66.1** | 67.2 |
+| `logit_kl` | 69.4 | 68.1 | 66.9 | 65.8 | <ins>65.6</ins> | 67.1 |
+| `logit_l2` | 69.0 | 68.1 | 66.8 | 64.2 | 63.0 | 66.2 |
+| `feat_l2` | 69.4 | 67.5 | 67.1 | 66.0 | 64.9 | 67.0 |
+| `feat_ln` | **70.7** | 68.4 | 66.3 | 64.2 | 65.5 | 67.0 |
+| `feat_cos` | <ins>69.8</ins> | **68.7** | 66.4 | 64.4 | 63.8 | 66.6 |
+| `feat_l1` | 69.6 | <ins>68.5</ins> | 66.3 | 65.8 | 64.3 | 66.9 |
+| `relation` | <ins>69.8</ins> | 66.5 | **67.9** | **66.9** | 65.4 | <ins>67.3</ins> |
+| `logit_kl+feat_l2` | 69.6 | 68.0 | <ins>67.6</ins> | 66.3 | 65.3 | **67.4** |
+| `logit_kl+relation` | 69.3 | 68.3 | 66.7 | <ins>66.5</ins> | 64.2 | 67.0 |
+
+Five seeds, mean ± standard deviation:
+
+| objective | h16 (6,386) | h8 (2,106) | h4 (782) | mean over sizes | h4, each seed |
+|---|---|---|---|---|---|
+| no teacher: plain CE (`plain`) | 65.8 ± 1.0 | 64.4 ± 1.0 | 61.1 ± 1.7 | 63.8 | 61 62 62 63 58 |
+| no teacher: CE + layout model (`label`) | **67.4 ± 0.7** | **67.0 ± 0.4** | <ins>64.6 ± 1.5</ins> | **66.3** | 66 62 66 65 64 |
+| `logit_kl` | 67.0 ± 0.5 | **67.0 ± 0.8** | 64.4 ± 0.7 | <ins>66.1</ins> | 66 64 65 64 64 |
+| `logit_l2` | 66.5 ± 0.9 | 64.9 ± 0.8 | 62.3 ± 0.6 | 64.6 | 63 63 63 62 62 |
+| `feat_l2` | <ins>67.3 ± 0.5</ins> | 65.6 ± 1.2 | 63.6 ± 1.7 | 65.5 | 65 64 63 65 60 |
+| `feat_cos` | 67.0 ± 0.5 | 65.4 ± 0.9 | **64.7 ± 1.0** | 65.7 | 64 64 66 66 64 |
+| `logit_kl+feat_l2` | **67.4 ± 0.6** | <ins>66.2 ± 0.3</ins> | 64.2 ± 0.8 | 65.9 | 65 63 64 64 65 |
+
+Full tables: [`docs/distillation/students_depth3d_1seed.md`](docs/distillation/students_depth3d_1seed.md),
+[`docs/distillation/students_depth3d_5seeds.md`](docs/distillation/students_depth3d_5seeds.md).
+
+</details>
+
+<details>
+<summary><b>one-camera learned-lift teacher (<code>lift3d</code>): every size and objective</b></summary>
+
+One seed per cell (teacher `lift3d`):
+
+| objective | h64 (77,762) | h32 (21,474) | h16 (6,386) | h8 (2,106) | h4 (782) | mean over sizes |
+|---|---|---|---|---|---|---|
+| *teacher (h128, 294,786): 67.3* | | | | | | |
+| no teacher: plain CE (`plain`) | <ins>66.8</ins> | 64.8 | 64.6 | 62.3 | 59.3 | 63.6 |
+| no teacher: CE + layout model (`label`) | 66.1 | 65.4 | 64.4 | <ins>63.6</ins> | 60.3 | <ins>64.0</ins> |
+| `logit_kl` | **67.2** | 65.3 | 63.7 | 63.1 | 59.9 | 63.8 |
+| `logit_l2` | 66.3 | 65.3 | <ins>65.3</ins> | 62.8 | **62.3** | **64.4** |
+| `feat_l2` | 65.4 | 65.2 | **65.5** | 62.9 | 58.5 | 63.5 |
+| `feat_ln` | 65.6 | 65.7 | 62.8 | 63.5 | 59.2 | 63.4 |
+| `feat_cos` | 66.0 | 65.1 | 63.1 | 62.6 | 60.3 | 63.4 |
+| `feat_l1` | 66.2 | <ins>66.4</ins> | 63.6 | 62.1 | 58.7 | 63.4 |
+| `relation` | 65.7 | **66.5** | 63.5 | 63.1 | 60.4 | 63.8 |
+| `logit_kl+feat_l2` | 66.3 | 65.7 | <ins>65.3</ins> | **63.8** | <ins>60.7</ins> | **64.4** |
+| `logit_kl+relation` | 65.8 | 65.5 | **65.5** | 62.6 | 59.1 | 63.7 |
+
+Five seeds, mean ± standard deviation:
+
+| objective | h16 (6,386) | h8 (2,106) | h4 (782) | mean over sizes | h4, each seed |
+|---|---|---|---|---|---|
+| no teacher: plain CE (`plain`) | 64.1 ± 0.7 | 62.8 ± 0.8 | 58.7 ± 0.7 | 61.9 | 59 57 59 58 59 |
+| no teacher: CE + layout model (`label`) | 64.2 ± 0.3 | 62.8 ± 1.5 | 59.4 ± 0.9 | 62.1 | 60 61 59 59 58 |
+| `logit_kl` | <ins>65.1 ± 0.8</ins> | **63.4 ± 1.1** | **60.1 ± 0.6** | **62.8** | 60 59 61 61 60 |
+| `logit_l2` | **65.5 ± 0.3** | 62.6 ± 0.6 | **60.1 ± 1.2** | <ins>62.7</ins> | 62 59 60 60 59 |
+| `feat_l2` | **65.5 ± 0.4** | 63.1 ± 1.5 | 58.9 ± 2.0 | 62.5 | 59 61 60 61 55 |
+| `feat_cos` | 64.4 ± 1.0 | 62.9 ± 0.8 | <ins>59.8 ± 1.3</ins> | 62.4 | 60 59 60 62 58 |
+| `logit_kl+feat_l2` | <ins>65.1 ± 0.5</ins> | <ins>63.3 ± 1.0</ins> | **60.1 ± 0.8** | **62.8** | 61 59 60 61 60 |
+
+Full tables: [`docs/distillation/students_lift3d_1seed.md`](docs/distillation/students_lift3d_1seed.md),
+[`docs/distillation/students_lift3d_5seeds.md`](docs/distillation/students_lift3d_5seeds.md).
+
+</details>
+
+<details>
+<summary><b>one-camera 2D teacher (<code>rgb2d</code>): every size and objective</b></summary>
+
+One seed per cell (teacher `rgb2d`):
+
+| objective | h64 (76,162) | h32 (20,674) | h16 (5,986) | h8 (1,906) | h4 (682) | mean over sizes |
+|---|---|---|---|---|---|---|
+| *teacher (h128, 291,586): 66.6* | | | | | | |
+| no teacher: plain CE (`plain`) | 60.6 | 60.8 | 61.3 | 58.5 | 56.6 | 59.6 |
+| no teacher: CE + layout model (`label`) | 66.2 | 64.7 | <ins>65.5</ins> | 63.8 | 62.0 | <ins>64.4</ins> |
+| `logit_kl` | **66.9** | <ins>66.1</ins> | **65.7** | 60.0 | <ins>62.2</ins> | 64.2 |
+| `logit_l2` | <ins>66.6</ins> | 65.0 | 64.9 | 62.8 | 61.6 | 64.2 |
+| `feat_l2` | 66.2 | **66.3** | 64.9 | **65.6** | <ins>62.2</ins> | **65.0** |
+| `feat_ln` | 65.0 | 65.2 | 62.4 | <ins>64.4</ins> | 60.9 | 63.6 |
+| `feat_cos` | 64.9 | 65.6 | 63.2 | 64.3 | **63.6** | 64.3 |
+| `feat_l1` | 65.6 | 65.2 | 64.9 | 63.4 | 61.0 | 64.0 |
+| `relation` | 65.7 | 64.1 | 65.3 | 62.0 | 60.6 | 63.5 |
+| `logit_kl+feat_l2` | 66.1 | 64.1 | 63.7 | 61.0 | 61.7 | 63.3 |
+| `logit_kl+relation` | 65.0 | 64.3 | 64.8 | 61.3 | 61.5 | 63.4 |
+
+Five seeds, mean ± standard deviation:
+
+| objective | h16 (5,986) | h8 (1,906) | h4 (682) | mean over sizes | h4, each seed |
+|---|---|---|---|---|---|
+| no teacher: plain CE (`plain`) | 60.8 ± 0.6 | 59.1 ± 0.6 | 57.9 ± 1.1 | 59.3 | 57 59 59 58 57 |
+| no teacher: CE + layout model (`label`) | **65.0 ± 0.7** | <ins>63.5 ± 0.4</ins> | 61.0 ± 0.9 | **63.2** | 62 60 61 60 62 |
+| `logit_kl` | <ins>64.6 ± 1.3</ins> | 62.7 ± 1.6 | <ins>61.7 ± 0.8</ins> | <ins>63.0</ins> | 62 61 63 62 60 |
+| `logit_l2` | 64.1 ± 0.8 | 63.1 ± 1.2 | 61.1 ± 0.7 | 62.8 | 62 62 61 61 60 |
+| `feat_l2` | 63.9 ± 1.0 | **63.6 ± 1.7** | 61.6 ± 0.6 | <ins>63.0</ins> | 62 61 62 60 62 |
+| `feat_cos` | 63.2 ± 0.6 | 63.0 ± 1.0 | 60.9 ± 1.5 | 62.4 | 64 60 60 60 61 |
+| `logit_kl+feat_l2` | 63.5 ± 0.8 | 62.4 ± 1.5 | **61.8 ± 0.4** | 62.6 | 62 62 62 62 61 |
+
+Full tables: [`docs/distillation/students_rgb2d_1seed.md`](docs/distillation/students_rgb2d_1seed.md),
+[`docs/distillation/students_rgb2d_5seeds.md`](docs/distillation/students_rgb2d_5seeds.md).
+
+</details>
+
+
+### Reliance on the table layout (two-camera teacher)
 
 Predictable minus hard accuracy (points, mean over the reach; near 0 means the model reads the
 person, not the table):
@@ -360,15 +532,17 @@ students over-correct (better on hard than on predictable samples, by up to 11 p
 
 ## Conclusions
 
-1. **For deployment, use the h32 student** (21K parameters, 14x smaller, about 5x faster on a CPU),
-   trained the normal way with the layout model in the loss. It matches the teacher; no teacher is
-   needed.
-2. **Distillation is only worth it for extremely small models** (hundreds of parameters), and there
-   its value is that training stops collapsing. Output distillation (`logit_kl`, `logit_l2`) and
-   cosine feature distillation (`feat_cos`) do this; plain L2 feature matching does not.
-3. **Keep the layout model in the loss for every student.** It is worth 4 to 5 points on hard
-   samples at h16 to h4 (five seeds) and 5 to 6 at h64 and h32 (one seed), more than any distillation
-   objective, and without it the students learn the layout shortcut.
+1. **For deployment, use a small student trained the normal way, with the layout model in the
+   loss.** For the two-camera input the h32 student (21K parameters, 14x smaller, about 5x faster on a
+   CPU) matches the teacher; for the other inputs the h64 student (77K, about 4x smaller) is within
+   2 points. No teacher is needed.
+2. **Distillation is not worth it here.** Across four teachers and five student sizes it never adds
+   more than about a point, except that it stops the 782-parameter two-camera student from collapsing.
+   If a model that small is needed, use output distillation (`logit_kl`, `logit_l2`) or cosine feature
+   distillation (`feat_cos`); avoid plain L2 feature matching, which failed once at that size.
+3. **Keep the layout model in the loss for every student.** It is worth about 4 points on hard
+   samples for the two-camera and one-camera 2D inputs and 2.5 for RGB-D (five seeds, small sizes),
+   more than any distillation objective, and without it the students learn the layout shortcut.
 
 ## Earlier distillation in this project
 
@@ -383,8 +557,8 @@ output distillation.
 
 ## Caveats
 
-- One seed for the teachers and for the size sweep; five seeds only at h16, h8 and h4. Differences
-  of 1 to 2 points are not established anywhere.
+- One seed for the teachers and for the size sweeps; five seeds only at h16, h8 and h4 (for all four
+  teachers). Differences of 1 to 2 points are not established anywhere.
 - All comparisons use the test subjects directly (there are no dev-fold teachers in this part), and
   the hard test set for the two-camera input has 101 recordings.
 - Same-input distillation only. A one-camera student taught by the two-camera teacher (the setting of
@@ -403,24 +577,28 @@ for k in rgb2d lift3d depth3d tri3d; do
 done
 BC_TEACHER_SEEDS=0 PYTHONPATH=experiments python experiments/teacher.py check     # docs/distillation/teachers.md
 
-# Students: every objective at one width per run, from the best teacher (each run takes seconds)
-for h in 64 32 16 8 4; do
-  BC_STUDENT_HIDDEN=$h PYTHONPATH=experiments python experiments/distill.py best
-done
+# Students: every objective at one width per run, for every teacher (each run takes seconds to a minute)
+for k in tri3d depth3d lift3d rgb2d; do for h in 64 32 16 8 4; do
+  BC_STUDENT_HIDDEN=$h PYTHONPATH=experiments python experiments/distill.py $k
+done; done
 
-# Five-seed confirmation at the small widths, into results/distill/tri3d_5seeds/
-for h in 16 8 4; do
+# Five-seed confirmation at the small widths, into results/distill/<teacher>_5seeds/
+for k in tri3d depth3d lift3d rgb2d; do for h in 16 8 4; do
   BC_STUDENT_HIDDEN=$h BC_DISTILL_SEEDS=0,1,2,3,4 BC_DISTILL_TAG=_5seeds PYTHONPATH=experiments \
-    python experiments/distill.py tri3d plain label logit_kl logit_l2 feat_l2 feat_cos logit_kl+feat_l2
-done
-PYTHONPATH=experiments python experiments/distill.py table tri3d                       # rebuild a summary table
+    python experiments/distill.py $k plain label logit_kl logit_l2 feat_l2 feat_cos logit_kl+feat_l2
+done; done
+
+PYTHONPATH=experiments python experiments/distill.py table tri3d      # rebuild one teacher's summary table
+PYTHONPATH=experiments python experiments/distill.py readme tri3d     # print that teacher's README tables
+PYTHONPATH=experiments python experiments/distill.py summary          # one row per teacher
 ```
 
 Each command can run as its own GPU job; we ran one job per input or width side by side on a SLURM
-cluster. The whole of Part 2 took about an hour from an empty disk: download (5 subjects at a
-time) 13 minutes, preprocessing 5, whole-body keypoints on eight GPUs 9, teachers up to 17 (the
-RGB-D input is the slow one), and all 160 student runs (55 in the sweep, 105 in the five-seed run)
-a few minutes.
+cluster. From an empty disk: download (5 subjects at a time) 13 minutes, preprocessing 5, whole-body
+keypoints on eight GPUs 9, teachers up to 17 (the RGB-D input is the slow one). Each teacher then has
+160 student runs (55 in the sweep, 105 in the five-seed check): a few minutes in all for the
+two-camera teacher, about 25 GPU-minutes per student width for the one-camera teachers, whose runs
+take up to a minute each.
 
 Environment notes from that run:
 
@@ -437,5 +615,5 @@ Environment notes from that run:
 |---|---|
 | [`experiments/teacher.py`](experiments/teacher.py) | trains and saves teachers (final configuration); `check` scores them on the test subjects and picks the best |
 | [`experiments/distill.py`](experiments/distill.py) | students of any width, all distillation objectives, summary tables |
-| [`docs/distillation/`](docs/distillation/) | the generated tables: teachers, one-seed sweep, five-seed confirmation |
+| [`docs/distillation/`](docs/distillation/) | the generated tables: the four teachers, and per teacher the one-seed sweep and the five-seed confirmation |
 | `before_contact/dev.py` | cache files are now written atomically, so a killed or requeued job never leaves a half-written cache |
