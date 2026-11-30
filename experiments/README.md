@@ -63,6 +63,8 @@ One script per question, numbered in the order they were run. Each trains with s
 | `g25_resample_frames.py` | Resampled distractors drawn from the same coordinate frame as the sample (dev folds) |
 | `g26_resample_redraw.py` | Resampled distractors: redraw rejected positions instead of leaving the distractor in place (dev folds) |
 | `g27_history.py` | How much of the past does the model need, and does it have to be recurrent? (dev folds) |
+| `teacher.py` | Teacher models for distillation: the final configuration with weights saved, on all training subjects and per dev fold (so dev-fold students never imitate a teacher that saw their held-out subjects) |
+| `distill.py` | Distil the best final teacher into progressively smaller students (hidden 64 to 4), comparing output (KL, logit L2), feature (L2, layer-normalised L2, cosine, L1) and candidate-relation distillation against two baselines without a teacher (plain cross-entropy, and the label loss with the layout model) |
 
 ## Checks and diagnostics
 

@@ -32,7 +32,9 @@ def cached(name: str, build, cache_dir: str = "data/cache"):
         return pickle.loads(path.read_bytes())
     obj = build()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(pickle.dumps(obj, protocol=4))
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")   # atomic: a killed or requeued job never leaves a half-written cache
+    tmp.write_bytes(pickle.dumps(obj, protocol=4))
+    os.replace(tmp, path)
     return obj
 
 

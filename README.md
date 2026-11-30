@@ -174,3 +174,262 @@ run it is described in [`docs/baseline_v1.md`](docs/baseline_v1.md).
 DexYCB is released under CC BY-NC 4.0 and is not redistributed here. If you use it, cite Chao et
 al., "DexYCB: A Benchmark for Capturing Hand Grasping of Objects", CVPR 2021. Whole-body keypoints
 come from RTMW (Jiang et al., 2024) through [`rtmlib`](https://github.com/Tau-J/rtmlib).
+
+<br>
+
+<hr>
+<hr>
+<hr>
+
+<br>
+
+# Part 2: Distilling the model into much smaller students
+
+*Added November 2026. Everything above this line is the original project and is unchanged.*
+
+**Question.** The streaming model above is already small (about 290K parameters). How far can it
+shrink before it gets worse, and does knowledge distillation from the full model help a smaller
+student? Which kind of distillation works: matching the teacher's outputs, its internal features, or
+the relations between candidates?
+
+**Short answer.**
+
+1. **A student 14 times smaller matches the teacher without any distillation.** At 21K parameters
+   (hidden size 32) the student trained the normal way scores 75.1% against the teacher's 75.6%
+   (hard samples, mean over the reach) and runs about 5 times faster on a CPU.
+2. **Accuracy starts to drop at about 6K parameters** (hidden 16, about 4 points down) and breaks
+   down at 782 parameters (hidden 4).
+3. **Distillation brings no measurable gain from 77K down to 2K parameters** (5 seeds at the small
+   sizes: every objective within about 1 point of training without a teacher).
+4. **At 782 parameters distillation makes training reliable rather than better.** Without a
+   teacher, 2 of 5 runs collapse (47% and 52%); with output distillation (KL or L2 on the logits) or
+   cosine feature distillation, none of 5 runs does (65 to 69%). The best runs are equally good
+   either way.
+5. **The layout remedy matters more than distillation.** A student trained with plain cross-entropy
+   (no layout model in the loss) is worse on hard samples at every size (2 to 8 points with one seed,
+   4 to 5 with five), and it again leans on the table layout (5 to 16 points better on predictable
+   than on hard samples).
+
+## How it was done
+
+### 1. Teachers: the final models, retrained with their weights saved
+
+The original final run (`experiments/final3.py`) saves only predictions. Distillation needs the
+model itself, so the final configuration of each input was retrained with
+[`experiments/teacher.py`](experiments/teacher.py): exactly the hyper-parameters of
+`final3.CONFIGS`, the layout model in the loss, trained on all eight training subjects, **one seed,
+final version only** (no dev-fold versions). Weights go to `results/teacher/full/<input>_s0.pt`.
+
+Hard samples, unseen subjects, onset axis (full table: [`docs/distillation/teachers.md`](docs/distillation/teachers.md)):
+
+| teacher | 10% | 20% | 30% | 40% | 50% | 60% | 70% | 80% | 90% | mean |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `rgb2d` (one RGB camera, estimated 2D keypoints), retrained, 1 seed | 40.1 | 46.5 | 53.9 | 59.9 | 68.2 | 75.1 | 78.8 | 86.6 | 89.9 | **66.6** |
+| `rgb2d`, published (5 seeds) | 36.7 | 43.0 | 51.2 | 61.7 | 68.8 | 75.6 | 81.4 | 85.3 | 90.6 | 66.0 |
+| `lift3d` (one RGB camera, learned 3D lift), retrained, 1 seed | 39.2 | 45.6 | 51.1 | 57.6 | 70.5 | 77.4 | 85.2 | 87.6 | 91.2 | **67.3** |
+| `lift3d`, published (5 seeds) | 36.9 | 43.1 | 48.6 | 58.7 | 70.5 | 77.4 | 84.4 | 86.8 | 91.0 | 66.4 |
+| `depth3d` (one RGB-D camera, depth lift), retrained, 1 seed | 41.0 | 46.1 | 53.5 | 65.0 | 73.7 | 80.7 | 89.4 | 93.1 | 97.2 | **71.1** |
+| `depth3d`, published (5 seeds) | 39.4 | 44.9 | 52.9 | 62.7 | 73.7 | 80.3 | 91.1 | 93.2 | 96.3 | 70.5 |
+| `tri3d` (two RGB cameras, triangulated 3D), retrained, 1 seed | 42.0 | 47.7 | 59.6 | 68.3 | 83.2 | 87.1 | 94.1 | 99.0 | 99.0 | **75.6** |
+| `tri3d`, published (5 seeds) | 38.2 | 54.0 | 62.8 | 72.8 | 84.2 | 89.4 | 97.2 | 98.8 | 99.0 | 77.4 |
+
+The retrained teachers reproduce the published results to within a few points at every reach
+completion (inside the published ±7 to ±9 point intervals), and their order is the same. The
+**two-camera model (`tri3d`) is the best teacher** and is the one distilled below. (The layout-only
+model that splits the test set into hard and predictable samples was retrained too, so the hard set
+has 217 camera samples / 101 recordings here against 214 / 100 in Part 1.)
+
+### 2. Students
+
+The student is the same architecture on the same input (triangulated 3D keypoints, same features)
+with a smaller hidden size:
+
+| | teacher | h64 | h32 | h16 | h8 | h4 |
+|---|---|---|---|---|---|---|
+| hidden size | 128 | 64 | 32 | 16 | 8 | 4 |
+| parameters | 294,786 | 77,762 | 21,474 | 6,386 | 2,106 | 782 |
+| smaller by | | 3.8x | 14x | 46x | 140x | 377x |
+| CPU time per sequence (ms, one thread, features included) | 11.8 | 4.6 | 2.2 | 1.9 | 1.4 | 1.25 |
+
+Below h32 the CPU time hardly falls: computing the per-candidate features costs about 1.2 ms per
+sequence whatever the model size.
+
+### 3. Distillation objectives
+
+All in [`experiments/distill.py`](experiments/distill.py). The teacher runs **online** on every
+training batch, on the same augmented input as the student, so the student keeps every augmentation
+of the teacher's configuration (mirroring, scene jitter, time warping). Every distillation objective
+keeps the label loss with the layout model in the logits, exactly as the teacher was trained, and
+compares the student's raw outputs with the teacher's raw outputs (the teacher's raw output is
+already the debiased model).
+
+| type | objective | what the student is trained on |
+|---|---|---|
+| baseline | `plain` | **raw student training**: plain cross-entropy on the labels; no teacher, no layout model in the loss |
+| baseline | `label` | raw student with the teacher's recipe: label loss with the layout model in the logits; no teacher |
+| output (response) | `logit_kl` | + KL divergence from the teacher's distribution over the candidates at every frame, temperature 2 (Hinton et al.); mixed half and half with the label loss |
+| output (response) | `logit_l2` | + L2 between the logits, each centred over the valid candidates; mixed half and half with the label loss |
+| feature (hint) | `feat_l2` | + L2 between the student's hidden states (through a learned linear projection to the teacher's width) and the teacher's, after the first GRU and before the scoring head (FitNets) |
+| feature (hint) | `feat_ln` | as `feat_l2`, after layer-normalising both (insensitive to the two networks' scales) |
+| feature (hint) | `feat_cos` | as `feat_l2` with 1 - cosine similarity |
+| feature (hint) | `feat_l1` | as `feat_l2` with the mean absolute error |
+| relation | `relation` | + at every frame, the cosine-similarity matrix between the candidates' final states must match the teacher's (structure only, no projection) |
+| combined | `logit_kl+feat_l2` | both terms |
+| combined | `logit_kl+relation` | both terms |
+
+The projections of the feature objectives exist only during training; the deployed student is the
+plain small model. No weight was tuned (temperature 2, mix 0.5, feature and relation weight 1).
+
+## Results
+
+All numbers: unseen subjects (8 and 9), onset axis, hard samples, mean accuracy over 10 to 90% of
+the reach. Students are trained on all training subjects and scored once on the test subjects; there
+are no dev-fold versions in this part.
+
+### Sweep over sizes and objectives (one seed per cell)
+
+Teacher: 75.6. Full tables, with every reach completion and the predictable/hard gap:
+[`docs/distillation/students_1seed.md`](docs/distillation/students_1seed.md).
+
+| objective | h64 (77,762) | h32 (21,474) | h16 (6,386) | h8 (2,106) | h4 (782) |
+|---|---|---|---|---|---|
+| `plain` | 69.3 | 69.0 | 68.5 | 65.8 | 56.4 |
+| `label` | 74.5 | 75.1 | 70.9 | 71.9 | 64.7 |
+| `logit_kl` | 73.7 | 75.0 | 72.9 | 70.3 | 66.2 |
+| `logit_l2` | 73.1 | 73.0 | 73.3 | 69.0 | 66.9 |
+| `feat_l2` | 75.1 | 75.7 | 72.4 | 72.4 | 67.8 |
+| `feat_ln` | 76.0 | 74.8 | 70.6 | 69.7 | 67.8 |
+| `feat_cos` | 76.1 | 75.3 | 71.2 | 70.9 | 69.0 |
+| `feat_l1` | 76.1 | 75.6 | 71.8 | 70.9 | 67.0 |
+| `relation` | 75.8 | 74.9 | 70.0 | 71.0 | 64.8 |
+| `logit_kl+feat_l2` | 74.6 | 73.6 | 72.5 | 68.7 | 69.0 |
+| `logit_kl+relation` | 74.9 | 73.3 | 72.5 | 72.0 | 66.4 |
+
+With one seed the distillation rows look 1 to 4 points better than `label` at the small sizes. Every
+objective at a given size starts from the same initialisation, so one unlucky `label` run would make
+them all look good. That is what the five-seed run below checks.
+
+### Five seeds at the small sizes
+
+Mean ± standard deviation over seeds 0 to 4 (full table, including the paired comparison against
+`label` seed by seed: [`docs/distillation/students_5seeds.md`](docs/distillation/students_5seeds.md)):
+
+| objective | h16 (6,386) | h8 (2,106) | h4 (782) | h4, each seed |
+|---|---|---|---|---|
+| `plain` | 67.5 ± 1.1 | 64.9 ± 0.8 | 56.2 ± 4.8 | 56 57 62 57 48 |
+| `label` | 71.3 ± 0.7 | 69.9 ± 1.7 | 59.9 ± 8.8 | 65 68 68 **52 47** |
+| `logit_kl` | 71.2 ± 1.0 | 70.3 ± 1.1 | 66.7 ± 0.9 | 66 67 65 68 68 |
+| `logit_l2` | 71.4 ± 1.2 | 69.6 ± 0.9 | 66.2 ± 0.7 | 67 67 66 65 66 |
+| `feat_l2` | 71.2 ± 0.7 | 70.3 ± 1.1 | 60.0 ± 15.1 | 68 67 67 68 **30** |
+| `feat_cos` | 71.4 ± 0.4 | 69.4 ± 0.8 | 67.4 ± 1.3 | 69 65 68 68 67 |
+| `logit_kl+feat_l2` | 72.2 ± 0.7 | 70.3 ± 1.7 | 66.7 ± 1.4 | 69 65 65 67 67 |
+
+- **h16 and h8: no effect.** Every distillation objective is within about 1 point of `label`, and
+  seed by seed it wins about as often as it loses. The one-seed gains above were noise.
+- **h4: distillation prevents collapse.** Without a teacher, 2 of 5 runs fail (52, 47). Output
+  distillation (`logit_kl`, `logit_l2`) and cosine feature distillation (`feat_cos`) never do, and
+  their spread falls from ±8.8 to about ±1. Their best runs (65 to 69) are no better than the best
+  runs without a teacher (68): the gain is reliability, not a higher ceiling.
+- **Plain L2 on features is unstable at h4:** one of five runs ended at 30% (near chance). The
+  cosine version, which ignores the scale of the features, did not fail.
+
+### Reliance on the table layout
+
+Predictable minus hard accuracy (points, mean over the reach; near 0 means the model reads the
+person, not the table):
+
+| objective | h64 | h32 | h16 | h8 | h4 |
+|---|---|---|---|---|---|
+| teacher | -1.8 | | | | |
+| `plain` | +7.2 | +6.0 | +4.7 | +6.9 | +15.0 |
+| `label` | -2.7 | -3.4 | -0.3 | -3.0 | -7.0 |
+| `logit_kl` | -2.2 | -3.7 | -1.2 | +2.5 | -6.7 |
+| `feat_cos` | -4.5 | -3.7 | -1.6 | -4.5 | -10.8 |
+
+Without the layout model in the loss, the students learn the layout shortcut again, just as the
+models in Part 1 did: at 10% of the reach the `plain` students are at chance on hard samples (25%
+for h64 and h32) while the `label` students of h64 to h8 are at 37 to 43%. Distillation does not change the gap
+much; the students inherit the teacher's near-zero gap through the label loss. At h4 several
+students over-correct (better on hard than on predictable samples, by up to 11 points).
+
+## Conclusions
+
+1. **For deployment, use the h32 student** (21K parameters, 14x smaller, about 5x faster on a CPU),
+   trained the normal way with the layout model in the loss. It matches the teacher; no teacher is
+   needed.
+2. **Distillation is only worth it for extremely small models** (hundreds of parameters), and there
+   its value is that training stops collapsing. Output distillation (`logit_kl`, `logit_l2`) and
+   cosine feature distillation (`feat_cos`) do this; plain L2 feature matching does not.
+3. **Keep the layout model in the loss for every student.** It is worth 4 to 5 points on hard
+   samples at h16 to h4 (five seeds) and 5 to 6 at h64 and h32 (one seed), more than any distillation
+   objective, and without it the students learn the layout shortcut.
+
+## Earlier distillation in this project
+
+Before this part, the project had tried one kind of distillation (`experiments/g15_distill.py`,
+`g16_distill_tri.py`, log "One-camera student imitating the two-camera model"): a one-camera student
+imitating the two-camera combination's output probabilities. It looked 4 to 6 points better on the
+dev folds but was 2 to 8 points worse on the test subjects, because the teacher's out-of-fold
+predictions came from models that had seen the student's held-out subjects. Part 2 differs in three
+ways: the teachers are trained on exactly the student's training subjects (no leak), the teacher
+runs online so augmentation stays on, and feature and relation distillation are tested alongside
+output distillation.
+
+## Caveats
+
+- One seed for the teachers and for the size sweep; five seeds only at h16, h8 and h4. Differences
+  of 1 to 2 points are not established anywhere.
+- All comparisons use the test subjects directly (there are no dev-fold teachers in this part), and
+  the hard test set for the two-camera input has 101 recordings.
+- Same-input distillation only. A one-camera student taught by the two-camera teacher (the setting of
+  the earlier attempt, now without the leak) is the natural next experiment: there the teacher knows
+  something (depth from a second view) that the student cannot easily learn by itself.
+
+## Reproducing Part 2
+
+After the data steps of Part 1 (download with depth, preprocessing, whole-body keypoints):
+
+```bash
+# Teachers: one per input, one seed, final version only (each a few seconds of training once the
+# dataset caches exist; building the RGB-D dataset reads every depth image and takes ~15 minutes)
+for k in rgb2d lift3d depth3d tri3d; do
+  BC_TEACHER_SEEDS=0 PYTHONPATH=experiments python experiments/teacher.py train $k full
+done
+BC_TEACHER_SEEDS=0 PYTHONPATH=experiments python experiments/teacher.py check     # docs/distillation/teachers.md
+
+# Students: every objective at one width per run, from the best teacher (each run takes seconds)
+for h in 64 32 16 8 4; do
+  BC_STUDENT_HIDDEN=$h PYTHONPATH=experiments python experiments/distill.py best
+done
+
+# Five-seed confirmation at the small widths, into results/distill/tri3d_5seeds/
+for h in 16 8 4; do
+  BC_STUDENT_HIDDEN=$h BC_DISTILL_SEEDS=0,1,2,3,4 BC_DISTILL_TAG=_5seeds PYTHONPATH=experiments \
+    python experiments/distill.py tri3d plain label logit_kl logit_l2 feat_l2 feat_cos logit_kl+feat_l2
+done
+PYTHONPATH=experiments python experiments/distill.py table tri3d                       # rebuild a summary table
+```
+
+Each command can run as its own GPU job; we ran one job per input or width side by side on a SLURM
+cluster. The whole of Part 2 took about an hour from an empty disk: download (5 subjects at a
+time) 13 minutes, preprocessing 5, whole-body keypoints on eight GPUs 9, teachers up to 17 (the
+RGB-D input is the slow one), and all 160 student runs (55 in the sweep, 105 in the five-seed run)
+a few minutes.
+
+Environment notes from that run:
+
+- PyTorch wheels built for CUDA 13 no longer support V100 GPUs. For V100s, install a CUDA 12 build
+  (`pip install torch --index-url https://download.pytorch.org/whl/cu126`); it also runs on 2080 Ti
+  and A-series cards.
+- On headless nodes install `opencv-python-headless` in the pose environment (the regular wheel
+  needs `libgthread`). The whole-body estimator failed on V100 with the cuDNN that current
+  `onnxruntime-gpu` wheels bring (`CUDNN_BACKEND_API_FAILED`); it ran on 2080 Ti.
+
+## Files added in Part 2
+
+| file | what it is |
+|---|---|
+| [`experiments/teacher.py`](experiments/teacher.py) | trains and saves teachers (final configuration); `check` scores them on the test subjects and picks the best |
+| [`experiments/distill.py`](experiments/distill.py) | students of any width, all distillation objectives, summary tables |
+| [`docs/distillation/`](docs/distillation/) | the generated tables: teachers, one-seed sweep, five-seed confirmation |
+| `before_contact/dev.py` | cache files are now written atomically, so a killed or requeued job never leaves a half-written cache |
