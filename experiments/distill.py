@@ -3,6 +3,7 @@
     PYTHONPATH=experiments python experiments/distill.py [input | best] [objective ...]
     BC_STUDENT_HIDDEN=16 ...        student width (default 32); one width per process / GPU job
     PYTHONPATH=experiments python experiments/distill.py table [input | best]      # rebuild the tables only
+    PYTHONPATH=experiments python experiments/distill.py readme [input | best]     # print the README tables
 
     input       rgb2d | lift3d | depth3d | tri3d, or "best" (default): the teacher with the highest mean
                 hard-sample accuracy in results/teacher/check.json (written by experiments/teacher.py check)
@@ -265,6 +266,61 @@ def fmt_cell(r: dict) -> str:
     return f"{m:.1f} ± {100 * float(np.std(v)):.1f}" if len(v) > 1 else f"{m:.1f}"
 
 
+def marked(vals: list, labels: list[str]) -> list[str]:
+    """Bold the best and underline (<ins>) the second-best value; ties (to 0.1) share the mark; None stays empty."""
+    ranks = sorted({round(v, 1) for v in vals if v is not None}, reverse=True)
+    out = []
+    for v, s in zip(vals, labels):
+        if v is None:
+            out.append("")
+        elif round(v, 1) == ranks[0]:
+            out.append(f"**{s}**")
+        elif len(ranks) > 1 and round(v, 1) == ranks[1]:
+            out.append(f"<ins>{s}</ins>")
+        else:
+            out.append(s)
+    return out
+
+
+def width_table(rows: list[dict], teacher: dict | None = None, per_seed_width: int | None = None) -> list[str]:
+    """Hard-sample mean (rows: objectives, columns: widths) plus the mean over widths; per column the best is bold and
+    the second best underlined. per_seed_width adds an unranked column with that width's per-seed values."""
+    widths = sorted({r["hidden"] for r in rows}, reverse=True)
+    objs = [o for o in OBJECTIVES if any(r["objective"] == o for r in rows)]
+    cell = {(r["hidden"], r["objective"]): r for r in rows}
+    params = {w: next(r["params"] for r in rows if r["hidden"] == w) for w in widths}
+    hm = lambda r: 100 * float(np.mean(r["hard"]))
+    cols = [marked([hm(cell[w, o]) if (w, o) in cell else None for o in objs],
+                   [fmt_cell(cell[w, o]) if (w, o) in cell else "" for o in objs]) for w in widths]
+    avg = [float(np.mean([hm(cell[w, o]) for w in widths])) if all((w, o) in cell for w in widths) else None for o in objs]
+    cols.append(marked(avg, [f"{v:.1f}" if v is not None else "" for v in avg]))
+    head = ["objective"] + [f"h{w} ({params[w]:,})" for w in widths] + ["mean over sizes"]
+    if per_seed_width is not None:
+        cols.append([" ".join(f"{100 * x:.0f}" for x in cell[per_seed_width, o]["per_seed_mean"]["hard"])
+                     if (per_seed_width, o) in cell and "per_seed_mean" in cell[per_seed_width, o] else "" for o in objs])
+        head.append(f"h{per_seed_width}, each seed")
+    lines = ["| " + " | ".join(head) + " |", "|---|" + "---|" * (len(head) - 1)]
+    if teacher is not None:
+        lines.append(f"| *teacher (h{teacher['hidden']}, {teacher['params']:,}): {hm(teacher):.1f}* |" + " |" * (len(head) - 1))
+    lines += ["| `" + o + "` | " + " | ".join(c[i] for c in cols) + " |" for i, o in enumerate(objs)]
+    return lines
+
+
+def readme_tables(key: str) -> str:
+    """The README tables for one teacher: the one-seed sweep and, if it exists, the five-seed confirmation."""
+    def load(tag):
+        out = Path("results/distill") / f"{key}{tag}"
+        return [r for p in sorted(out.glob("rows_h*.json"), key=lambda p: -int(p.stem[6:])) for r in json.loads(p.read_text())]
+    base = Path("results/distill") / key
+    teacher = json.loads((base / "teacher.json").read_text())
+    parts = [f"One seed per cell (teacher `{key}`):", ""] + width_table(load(""), teacher)
+    five = load("_5seeds")
+    if five:
+        smallest = min(r["hidden"] for r in five)
+        parts += ["", "Five seeds, mean ± standard deviation:", ""] + width_table(five, per_seed_width=smallest)
+    return "\n".join(parts)
+
+
 def write_table(key: str) -> None:
     """One table over every width trained so far (safe to call from several jobs: the last writer has the most rows)."""
     out = Path("results/distill") / f"{key}{TAG}"
@@ -279,14 +335,11 @@ def write_table(key: str) -> None:
              "Baselines without a teacher: **plain** = raw student training (plain cross-entropy, no layout model in the loss); "
              "**label** = raw student with the teacher's recipe (layout model in the loss). Every other row adds a distillation term to *label*.", "",
              "## Hard-sample mean accuracy (%) by student width and objective", ""]
+    lines += ["Best value in each column in **bold**, second best <ins>underlined</ins> (ties share the mark; the teacher is not ranked).", ""]
+    lines += width_table(rows, teacher)
     widths = sorted({r["hidden"] for r in rows}, reverse=True)
     objs = [o for o in OBJECTIVES if any(r["objective"] == o for r in rows)]
     cell = {(r["hidden"], r["objective"]): r for r in rows}
-    params = {w: next(r["params"] for r in rows if r["hidden"] == w) for w in widths}
-    lines += ["| objective | " + " | ".join(f"h{w} ({params[w]:,} p)" for w in widths) + " |", "|---|" + "---|" * len(widths)]
-    lines.append(f"| *teacher h{teacher['hidden']}: {mean(teacher, 'hard'):.1f}* | " + " | ".join("" for _ in widths) + " |")
-    for o in objs:
-        lines.append(f"| {o} | " + " | ".join(fmt_cell(cell[w, o]) if (w, o) in cell else "" for w in widths) + " |")
     if any(len(r.get("seeds", [0])) > 1 for r in rows) and any(r["objective"] == "label" for r in rows):
         lines += ["", "## Paired against *label* (same seeds: same initialisation and data order)", "",
                   "Mean difference in hard-sample mean accuracy (points) and the number of seeds on which the objective beats *label*.", "",
@@ -317,6 +370,9 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args and args[0] == "table":
         write_table(resolve(args[1] if len(args) > 1 else "best"))
+        sys.exit(0)
+    if args and args[0] == "readme":
+        print(readme_tables(resolve(args[1] if len(args) > 1 else "best")))
         sys.exit(0)
     key = args[0] if args else "best"
     objectives = args[1:] or list(OBJECTIVES)

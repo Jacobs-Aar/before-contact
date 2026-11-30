@@ -6,20 +6,22 @@ Baselines without a teacher: **plain** = raw student training (plain cross-entro
 
 ## Hard-sample mean accuracy (%) by student width and objective
 
-| objective | h64 (77,762 p) | h32 (21,474 p) | h16 (6,386 p) | h8 (2,106 p) | h4 (782 p) |
-|---|---|---|---|---|---|
-| *teacher h128: 75.6* |  |  |  |  |  |
-| plain | 69.3 | 69.0 | 68.5 | 65.8 | 56.4 |
-| label | 74.5 | 75.1 | 70.9 | 71.9 | 64.7 |
-| logit_kl | 73.7 | 75.0 | 72.9 | 70.3 | 66.2 |
-| logit_l2 | 73.1 | 73.0 | 73.3 | 69.0 | 66.9 |
-| feat_l2 | 75.1 | 75.7 | 72.4 | 72.4 | 67.8 |
-| feat_ln | 76.0 | 74.8 | 70.6 | 69.7 | 67.8 |
-| feat_cos | 76.1 | 75.3 | 71.2 | 70.9 | 69.0 |
-| feat_l1 | 76.1 | 75.6 | 71.8 | 70.9 | 67.0 |
-| relation | 75.8 | 74.9 | 70.0 | 71.0 | 64.8 |
-| logit_kl+feat_l2 | 74.6 | 73.6 | 72.5 | 68.7 | 69.0 |
-| logit_kl+relation | 74.9 | 73.3 | 72.5 | 72.0 | 66.4 |
+Best value in each column in **bold**, second best <ins>underlined</ins> (ties share the mark; the teacher is not ranked).
+
+| objective | h64 (77,762) | h32 (21,474) | h16 (6,386) | h8 (2,106) | h4 (782) | mean over sizes |
+|---|---|---|---|---|---|---|
+| *teacher (h128, 294,786): 75.6* | | | | | | |
+| `plain` | 69.3 | 69.0 | 68.5 | 65.8 | 56.4 | 65.8 |
+| `label` | 74.5 | 75.1 | 70.9 | 71.9 | 64.7 | 71.4 |
+| `logit_kl` | 73.7 | 75.0 | <ins>72.9</ins> | 70.3 | 66.2 | 71.6 |
+| `logit_l2` | 73.1 | 73.0 | **73.3** | 69.0 | 66.9 | 71.1 |
+| `feat_l2` | 75.1 | **75.7** | 72.4 | **72.4** | <ins>67.8</ins> | **72.7** |
+| `feat_ln` | <ins>76.0</ins> | 74.8 | 70.6 | 69.7 | <ins>67.8</ins> | 71.8 |
+| `feat_cos` | **76.1** | 75.3 | 71.2 | 70.9 | **69.0** | <ins>72.5</ins> |
+| `feat_l1` | **76.1** | <ins>75.6</ins> | 71.8 | 70.9 | 67.0 | 72.3 |
+| `relation` | 75.8 | 74.9 | 70.0 | 71.0 | 64.8 | 71.3 |
+| `logit_kl+feat_l2` | 74.6 | 73.6 | 72.5 | 68.7 | **69.0** | 71.7 |
+| `logit_kl+relation` | 74.9 | 73.3 | 72.5 | <ins>72.0</ins> | 66.4 | 71.8 |
 
 ## All rows
 

@@ -291,19 +291,24 @@ are no dev-fold versions in this part.
 Teacher: 75.6. Full tables, with every reach completion and the predictable/hard gap:
 [`docs/distillation/students_1seed.md`](docs/distillation/students_1seed.md).
 
-| objective | h64 (77,762) | h32 (21,474) | h16 (6,386) | h8 (2,106) | h4 (782) |
-|---|---|---|---|---|---|
-| `plain` | 69.3 | 69.0 | 68.5 | 65.8 | 56.4 |
-| `label` | 74.5 | 75.1 | 70.9 | 71.9 | 64.7 |
-| `logit_kl` | 73.7 | 75.0 | 72.9 | 70.3 | 66.2 |
-| `logit_l2` | 73.1 | 73.0 | 73.3 | 69.0 | 66.9 |
-| `feat_l2` | 75.1 | 75.7 | 72.4 | 72.4 | 67.8 |
-| `feat_ln` | 76.0 | 74.8 | 70.6 | 69.7 | 67.8 |
-| `feat_cos` | 76.1 | 75.3 | 71.2 | 70.9 | 69.0 |
-| `feat_l1` | 76.1 | 75.6 | 71.8 | 70.9 | 67.0 |
-| `relation` | 75.8 | 74.9 | 70.0 | 71.0 | 64.8 |
-| `logit_kl+feat_l2` | 74.6 | 73.6 | 72.5 | 68.7 | 69.0 |
-| `logit_kl+relation` | 74.9 | 73.3 | 72.5 | 72.0 | 66.4 |
+In each column the best value is in **bold** and the second best is <ins>underlined</ins> (ties share the mark);
+*mean over sizes* averages each objective over the sizes in the table. The marks show the order
+only: with one seed, differences of 1 to 2 points are noise.
+
+| objective | h64 (77,762) | h32 (21,474) | h16 (6,386) | h8 (2,106) | h4 (782) | mean over sizes |
+|---|---|---|---|---|---|---|
+| *teacher (h128, 294,786): 75.6* | | | | | | |
+| `plain` | 69.3 | 69.0 | 68.5 | 65.8 | 56.4 | 65.8 |
+| `label` | 74.5 | 75.1 | 70.9 | 71.9 | 64.7 | 71.4 |
+| `logit_kl` | 73.7 | 75.0 | <ins>72.9</ins> | 70.3 | 66.2 | 71.6 |
+| `logit_l2` | 73.1 | 73.0 | **73.3** | 69.0 | 66.9 | 71.1 |
+| `feat_l2` | 75.1 | **75.7** | 72.4 | **72.4** | <ins>67.8</ins> | **72.7** |
+| `feat_ln` | <ins>76.0</ins> | 74.8 | 70.6 | 69.7 | <ins>67.8</ins> | 71.8 |
+| `feat_cos` | **76.1** | 75.3 | 71.2 | 70.9 | **69.0** | <ins>72.5</ins> |
+| `feat_l1` | **76.1** | <ins>75.6</ins> | 71.8 | 70.9 | 67.0 | 72.3 |
+| `relation` | 75.8 | 74.9 | 70.0 | 71.0 | 64.8 | 71.3 |
+| `logit_kl+feat_l2` | 74.6 | 73.6 | 72.5 | 68.7 | **69.0** | 71.7 |
+| `logit_kl+relation` | 74.9 | 73.3 | 72.5 | <ins>72.0</ins> | 66.4 | 71.8 |
 
 With one seed the distillation rows look 1 to 4 points better than `label` at the small sizes. Every
 objective at a given size starts from the same initialisation, so one unlucky `label` run would make
@@ -312,17 +317,18 @@ them all look good. That is what the five-seed run below checks.
 ### Five seeds at the small sizes
 
 Mean ± standard deviation over seeds 0 to 4 (full table, including the paired comparison against
-`label` seed by seed: [`docs/distillation/students_5seeds.md`](docs/distillation/students_5seeds.md)):
+`label` seed by seed: [`docs/distillation/students_5seeds.md`](docs/distillation/students_5seeds.md)).
+Same marks as above, ranked by the mean:
 
-| objective | h16 (6,386) | h8 (2,106) | h4 (782) | h4, each seed |
-|---|---|---|---|---|
-| `plain` | 67.5 ± 1.1 | 64.9 ± 0.8 | 56.2 ± 4.8 | 56 57 62 57 48 |
-| `label` | 71.3 ± 0.7 | 69.9 ± 1.7 | 59.9 ± 8.8 | 65 68 68 **52 47** |
-| `logit_kl` | 71.2 ± 1.0 | 70.3 ± 1.1 | 66.7 ± 0.9 | 66 67 65 68 68 |
-| `logit_l2` | 71.4 ± 1.2 | 69.6 ± 0.9 | 66.2 ± 0.7 | 67 67 66 65 66 |
-| `feat_l2` | 71.2 ± 0.7 | 70.3 ± 1.1 | 60.0 ± 15.1 | 68 67 67 68 **30** |
-| `feat_cos` | 71.4 ± 0.4 | 69.4 ± 0.8 | 67.4 ± 1.3 | 69 65 68 68 67 |
-| `logit_kl+feat_l2` | 72.2 ± 0.7 | 70.3 ± 1.7 | 66.7 ± 1.4 | 69 65 65 67 67 |
+| objective | h16 (6,386) | h8 (2,106) | h4 (782) | mean over sizes | h4, each seed |
+|---|---|---|---|---|---|
+| `plain` | 67.5 ± 1.1 | 64.9 ± 0.8 | 56.2 ± 4.8 | 62.9 | 56 57 62 57 48 |
+| `label` | 71.3 ± 0.7 | <ins>69.9 ± 1.7</ins> | 59.9 ± 8.8 | 67.0 | 65 68 68 52 47 |
+| `logit_kl` | 71.2 ± 1.0 | **70.3 ± 1.1** | <ins>66.7 ± 0.9</ins> | <ins>69.4</ins> | 66 67 65 68 68 |
+| `logit_l2` | <ins>71.4 ± 1.2</ins> | 69.6 ± 0.9 | 66.2 ± 0.7 | 69.1 | 67 67 66 65 66 |
+| `feat_l2` | 71.2 ± 0.7 | **70.3 ± 1.1** | 60.0 ± 15.1 | 67.1 | 68 67 67 68 30 |
+| `feat_cos` | <ins>71.4 ± 0.4</ins> | 69.4 ± 0.8 | **67.4 ± 1.3** | <ins>69.4</ins> | 69 65 68 68 67 |
+| `logit_kl+feat_l2` | **72.2 ± 0.7** | **70.3 ± 1.7** | <ins>66.7 ± 1.4</ins> | **69.7** | 69 65 65 67 67 |
 
 - **h16 and h8: no effect.** Every distillation objective is within about 1 point of `label`, and
   seed by seed it wins about as often as it loses. The one-seed gains above were noise.
