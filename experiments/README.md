@@ -65,6 +65,10 @@ One script per question, numbered in the order they were run. Each trains with s
 | `g27_history.py` | How much of the past does the model need, and does it have to be recurrent? (dev folds) |
 | `teacher.py` | Teacher models for distillation: the final configuration with weights saved, on all training subjects and per dev fold (so dev-fold students never imitate a teacher that saw their held-out subjects) |
 | `distill.py` | Distil the best final teacher into progressively smaller students (hidden 64 to 4), comparing output (KL, logit L2), feature (L2, layer-normalised L2, cosine, L1) and candidate-relation distillation against two baselines without a teacher (plain cross-entropy, and the label loss with the layout model) |
+| `distill_figures.py` | Part 2 figures and slide tables (smallest students run by run, student size against accuracy, the set-up diagram) |
+| `e2e_frames.py` | Frame cache for the end-to-end student: both cameras' downscaled RGB frames and each candidate object's image position at the sample start |
+| `e2e.py` | End-to-end student (90,325 parameters): pixels and object positions to a probability over the objects, no pose estimator, trained without a teacher and with each distillation loss from the full pipeline |
+| `distill_paper.py` | Numbers, table and figure for the report's distillation section (recording-level bootstrap intervals) |
 
 ## Checks and diagnostics
 

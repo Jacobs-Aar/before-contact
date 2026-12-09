@@ -1,0 +1,5 @@
+Input,teacher,student params,no teacher (lowest run),"with teacher, KL (lowest run)",difference
+"two RGB cameras, triangulated",75.6,782,59.9 (47),66.7 (65),+6.9
+"one RGB-D camera, depth lift",71.1,782,64.6 (62),64.4 (64),-0.2
+"one RGB camera, learned lift",67.3,782,59.4 (58),60.1 (59),+0.7
+"one RGB camera, 2D",66.6,682,61.0 (60),61.7 (60),+0.8

@@ -232,6 +232,36 @@ SLIDES = [
          show=[("final_headline_hard_onset.png", "leave on screen during questions")],
          say=["Repeat the headline: two cameras, unseen people, 61% at 30% of the reach, 84% at half-reach, 91% a third of a second before contact."],
          why="The last slide stays up longest. Make it the result, not 'thank you'."),
+    # ------------------------------------------------------------------ Part 2: distillation (experiments/distill.py, figures by distill_figures.py)
+    dict(name="distill_setup", part=2, star=False, minutes=0.8, title="Part 2: the two-camera model, 377 times smaller, taught by the full model.",
+         show=[("distill_diagram.png", "reveal the training row, then the test row")],
+         say=["Part 2 asks how small the model can get. The full two-camera model has 294,786 parameters. We trained the same design with fewer hidden units, "
+              "from 64 down to 4; the smallest has 782 parameters.",
+              "Distillation: the full model is frozen and acts as a teacher. Besides the usual loss, the small student is rewarded for matching the teacher: "
+              "its probabilities over the objects (KL), or its hidden state.",
+              "The baseline is the same small model trained exactly like Part 1, with no teacher. Each run uses the same starting weights and data order with and "
+              "without the teacher, so the only difference is the teacher term.",
+              "At test time the student runs alone: 1.3 ms per reach on one CPU thread, against 11.8 ms for the teacher."],
+         why="Defines teacher, student and the no-teacher baseline before any result."),
+    dict(name="distill_tiny_student", part=2, star=True, minutes=1.2,
+         title="At 782 parameters, a teacher keeps every training run working; without one, 2 of 5 runs fail.",
+         show=[("distill_h4_runs.png", "point at the two grey rows first, then the orange rows"), (T + "distill_h4_runs_table.png", "the same as a table")],
+         say=["Conditions: two RGB cameras, unseen people, hard samples. Each dot is one training run, scored as its mean accuracy over 10 to 90% of the reach.",
+              "Without a teacher the 782-parameter model is unreliable: three runs reach 65 to 68%, two get stuck at 52% and 47%. Mean 59.9.",
+              "With the teacher, every run of four of the five teacher losses lands between 65 and 69%: mean 66.7 when matching the probabilities (KL), "
+              "67.4 when matching the direction of the hidden state (cosine). The worst run goes from 47 to 65.",
+              "Same starting weights and data order in every row: the two runs that failed alone reach 68% when they learn the teacher's probabilities.",
+              "One caveat: matching the raw hidden state (L2) also failed once, at 30%. Match the probabilities, or the cosine of the hidden state.",
+              "The teacher scores 75.6, so the smallest student stays 8 to 9 points below it, at 1/377 of the size."],
+         why="The case where distillation clearly works. It is the result of Part 2."),
+    dict(name="distill_over_the_reach", part=2, star=False, minutes=0.8,
+         title="With the teacher, every small run is right 94-98% of the time near contact; alone, two stall at 63-70%.",
+         show=[("distill_h4_over_reach.png", "left panel first, then the right panel")],
+         say=["Same axis as the main result: percent of the reach completed, hard samples, unseen people. Dashed: the full teacher.",
+              "Left, trained alone: two of the five runs never catch up. At 90% of the reach they are right 70% and 63% of the time, where the teacher is at 99%.",
+              "Right, with the teacher: the five runs lie on top of each other and follow the teacher's shape, 94 to 98% at 90% of the reach.",
+              "What being 377 times smaller still costs is mostly mid-reach: at half-reach the student is at 67% (mean of five runs) against 83% for the teacher."],
+         why="Shows what the failure looks like on the axis the audience already knows, and where the small model still loses."),
 ]
 BACKUP = [
     ("How do you know the bias is really gone?", ["final_predictable_vs_hard.png", T + "predictable_hard_all.png", T + "layout_gap.png"],
@@ -249,6 +279,10 @@ BACKUP = [
     ("How did you get from the first version to this?", ["journey_generations.png", "journey_resampling_pool.png"], "Every step was chosen by cross-validation inside the training subjects."),
     ("When is a reach decided for good?", ["time_decided_for_good.png"], "Half of the reaches by 22% of the motion with two cameras, by about a third with one."),
     ("Do the objects come from a detector?", [], "No. Positions come from the dataset. This is the stated limitation and the next ablation."),
+    ("Part 2: does the teacher help bigger students?", ["distill_sizes.png"],
+     "No. From 2,106 parameters up, the student alone is within a point of the one taught with KL, and at 21K parameters it matches the full model (75.1 against 75.6)."),
+    ("Part 2: does it work for the other inputs?", [T + "distill_h4_inputs.png"],
+     "Only the two-camera student collapses without a teacher (+6.9 points with one); for the one-camera and RGB-D inputs the teacher changes the smallest students by -0.2 to +0.8."),
 ]
 
 
@@ -284,15 +318,24 @@ def build(gen: str, examples: bool) -> None:
          f"(about {core:.0f} minutes); they still tell the whole story. Adjust to the time the course allows.", "",
          "**Story in one line.** We set out to predict a grasp early, found that our first model was reading the table instead of the person, "
          "trained that out with a layout-only model, and then found that depth decides how early the target can be known.", "",
+         "**Part 2 in one line.** The two-camera model can be made 377 times smaller; at that size a small model trained alone is unreliable, "
+         "and learning from the full model makes every run work (slides 16-18).", "",
          "**Rules for every slide.** One message per slide, written as the slide title. The first time a curve appears, say the test set and the axis "
          "out loud (\"unseen people, hard samples, percent of the reach completed\"). Colours are fixed in all figures: blue = one RGB camera, "
          "green = one RGB-D camera, orange = two RGB cameras, grey = references.", "",
          "**Terms to define once and then reuse.** *Reach completed*: 0% = the hand starts to move, 100% = first contact. *Layout-only model*: a model "
          "that sees the object positions and no person. *Hard samples*: test samples where the layout-only model picks the wrong object. "
          "*Unseen people*: the two subjects held out from all training and all choices.", "",
-         "All numbers come from [`../docs/final_results.md`](../docs/final_results.md). Regenerate this folder with "
+         "All numbers come from [`../docs/final_results.md`](../docs/final_results.md); Part 2 numbers from Part 2 of the top-level README and "
+         "[`../docs/distillation/`](../docs/distillation/) (figures: `experiments/distill_figures.py`). Regenerate this folder with "
          f"`PYTHONPATH=experiments python experiments/presentation.py {gen}`.", "", "---", "", "## Slides", ""]
     for n, s in enumerate(SLIDES, 1):
+        if s.get("part") == 2 and SLIDES[n - 2].get("part") != 2:
+            first = n; last = first + sum(x.get("part") == 2 for x in SLIDES) - 1
+            L += ["## Part 2: distillation", "",
+                  f"Slides {first}-{last}. In the talk, put them after slide {first - 2} and before the summary (slide {first - 1}), so the summary stays the last slide. "
+                  "Define once: *teacher* = the full two-camera model from Part 1, frozen; *student* = the same design with fewer hidden units; "
+                  "*no teacher* = the student trained exactly like Part 1.", ""]
         folder = OUT / "slides" / f"{n:02d}_{s['name']}"
         folder.mkdir(parents=True, exist_ok=True)
         L += [f"### {n}. {s['title']}{' ★' if s['star'] else ''}", "", f"*Folder: `slides/{folder.name}/` · about {s['minutes']:g} min*", ""]

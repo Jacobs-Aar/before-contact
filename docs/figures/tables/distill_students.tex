@@ -1,0 +1,22 @@
+\begin{tabular}{lrrr}
+\toprule
+ & \multicolumn{2}{c}{Predictor} & Image \\
+\cmidrule(lr){2-3}
+Teacher term & 782 & 2,106 & 90,325 \\
+\midrule
+None (layout-aware loss) & 59.9 & 69.9 & 46.4 \\
+\midrule
+KL & 66.7 & \textbf{70.3} & 56.2 \\
+KL only (no label loss) & -- & -- & 58.4 \\
+Logit L2 & 66.2 & 69.6 & \textbf{59.9} \\
+Feature L2 & 60.0 & \textbf{70.3} & 48.1 \\
+Feature, layer-norm & -- & -- & 52.3 \\
+Feature cosine & \textbf{67.4} & 69.4 & 49.3 \\
+Feature L1 & -- & -- & 51.4 \\
+Relational & -- & -- & 50.2 \\
+KL + feature L2 & 66.7 & \textbf{70.3} & 56.1 \\
+KL + relational & -- & -- & 56.9 \\
+\midrule
+Teacher & \multicolumn{3}{c}{75.6} \\
+\bottomrule
+\end{tabular}

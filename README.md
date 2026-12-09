@@ -591,6 +591,11 @@ done; done
 PYTHONPATH=experiments python experiments/distill.py table tri3d      # rebuild one teacher's summary table
 PYTHONPATH=experiments python experiments/distill.py readme tri3d     # print that teacher's README tables
 PYTHONPATH=experiments python experiments/distill.py summary          # one row per teacher
+PYTHONPATH=experiments python experiments/distill_figures.py          # Part 2 figures and slide tables
+PYTHONPATH=experiments python experiments/e2e_frames.py              # frame cache for the end-to-end student
+PYTHONPATH=experiments python experiments/e2e.py train label logit_l2   # end-to-end student, seeds from BC_E2E_SEEDS
+BC_DEVICE=cpu PYTHONPATH=experiments python experiments/distill_paper.py   # numbers, table and figure for the report
+PYTHONPATH=experiments python experiments/presentation.py final --no-examples   # presentation kit, slides 16-18
 ```
 
 Each command can run as its own GPU job; we ran one job per input or width side by side on a SLURM
@@ -615,5 +620,10 @@ Environment notes from that run:
 |---|---|
 | [`experiments/teacher.py`](experiments/teacher.py) | trains and saves teachers (final configuration); `check` scores them on the test subjects and picks the best |
 | [`experiments/distill.py`](experiments/distill.py) | students of any width, all distillation objectives, summary tables |
-| [`docs/distillation/`](docs/distillation/) | the generated tables: the four teachers, and per teacher the one-seed sweep and the five-seed confirmation |
+| [`experiments/distill_figures.py`](experiments/distill_figures.py) | Part 2 figures (`docs/figures/distill_*`, `e2e_*`) and slide tables; re-scores the smallest two-camera students run by run |
+| [`experiments/e2e.py`](experiments/e2e.py) | end-to-end student (90,325 parameters): both cameras' pixels and the object positions to a probability over the objects, no pose estimator; trained without a teacher and with every distillation loss |
+| [`experiments/e2e_frames.py`](experiments/e2e_frames.py) | frame cache for the end-to-end student (`data/cache/e2e_frames.npy`, `e2e_meta.npz`) |
+| [`experiments/distill_paper.py`](experiments/distill_paper.py) | numbers, table (`docs/figures/tables/distill_students.tex`) and figure (`docs/figures/e2e_over_reach`) for the report's distillation section, with recording-level bootstrap intervals |
+| [`docs/distillation/`](docs/distillation/) | the generated tables: the four teachers, and per teacher the one-seed sweep and the five-seed confirmation; [`figures.md`](docs/distillation/figures.md) lists the Part 2 figures |
+| [`presentation/`](presentation/README.md) | slides 16-18 (Part 2) and two backup slides added to the presentation kit |
 | `before_contact/dev.py` | cache files are now written atomically, so a killed or requeued job never leaves a half-written cache |

@@ -9,15 +9,17 @@ Everything needed to build the slides, in the order it is shown. Each slide has 
 | `tables/` | every slide table as an image (`.png`) and as cells to paste (`.csv`) |
 | `backup/` | material for likely questions |
 
-**Length.** 15 slides, about 13 minutes at the pace given per slide. For a short slot keep only the slides marked ★ (about 8 minutes); they still tell the whole story. Adjust to the time the course allows.
+**Length.** 18 slides, about 16 minutes at the pace given per slide. For a short slot keep only the slides marked ★ (about 9 minutes); they still tell the whole story. Adjust to the time the course allows.
 
 **Story in one line.** We set out to predict a grasp early, found that our first model was reading the table instead of the person, trained that out with a layout-only model, and then found that depth decides how early the target can be known.
+
+**Part 2 in one line.** The two-camera model can be made 377 times smaller; at that size a small model trained alone is unreliable, and learning from the full model makes every run work (slides 16-18).
 
 **Rules for every slide.** One message per slide, written as the slide title. The first time a curve appears, say the test set and the axis out loud ("unseen people, hard samples, percent of the reach completed"). Colours are fixed in all figures: blue = one RGB camera, green = one RGB-D camera, orange = two RGB cameras, grey = references.
 
 **Terms to define once and then reuse.** *Reach completed*: 0% = the hand starts to move, 100% = first contact. *Layout-only model*: a model that sees the object positions and no person. *Hard samples*: test samples where the layout-only model picks the wrong object. *Unseen people*: the two subjects held out from all training and all choices.
 
-All numbers come from [`../docs/final_results.md`](../docs/final_results.md). Regenerate this folder with `PYTHONPATH=experiments python experiments/presentation.py final`.
+All numbers come from [`../docs/final_results.md`](../docs/final_results.md); Part 2 numbers from Part 2 of the top-level README and [`../docs/distillation/`](../docs/distillation/) (figures: `experiments/distill_figures.py`). Regenerate this folder with `PYTHONPATH=experiments python experiments/presentation.py final`.
 
 ---
 
@@ -281,6 +283,64 @@ All numbers come from [`../docs/final_results.md`](../docs/final_results.md). Re
 
 **Why here:** The last slide stays up longest. Make it the result, not 'thank you'.
 
+## Part 2: distillation
+
+Slides 16-18. In the talk, put them after slide 14 and before the summary (slide 15), so the summary stays the last slide. Define once: *teacher* = the full two-camera model from Part 1, frozen; *student* = the same design with fewer hidden units; *no teacher* = the student trained exactly like Part 1.
+
+### 16. Part 2: the two-camera model, 377 times smaller, taught by the full model.
+
+*Folder: `slides/16_distill_setup/` · about 0.8 min*
+
+**Show**
+
+- `distill_diagram.png`: reveal the training row, then the test row
+
+**Say**
+
+- Part 2 asks how small the model can get. The full two-camera model has 294,786 parameters. We trained the same design with fewer hidden units, from 64 down to 4; the smallest has 782 parameters.
+- Distillation: the full model is frozen and acts as a teacher. Besides the usual loss, the small student is rewarded for matching the teacher: its probabilities over the objects (KL), or its hidden state.
+- The baseline is the same small model trained exactly like Part 1, with no teacher. Each run uses the same starting weights and data order with and without the teacher, so the only difference is the teacher term.
+- At test time the student runs alone: 1.3 ms per reach on one CPU thread, against 11.8 ms for the teacher.
+
+**Why here:** Defines teacher, student and the no-teacher baseline before any result.
+
+### 17. At 782 parameters, a teacher keeps every training run working; without one, 2 of 5 runs fail. ★
+
+*Folder: `slides/17_distill_tiny_student/` · about 1.2 min*
+
+**Show**
+
+- `distill_h4_runs.png`: point at the two grey rows first, then the orange rows
+- `distill_h4_runs_table.png`: the same as a table
+
+**Say**
+
+- Conditions: two RGB cameras, unseen people, hard samples. Each dot is one training run, scored as its mean accuracy over 10 to 90% of the reach.
+- Without a teacher the 782-parameter model is unreliable: three runs reach 65 to 68%, two get stuck at 52% and 47%. Mean 59.9.
+- With the teacher, every run of four of the five teacher losses lands between 65 and 69%: mean 66.7 when matching the probabilities (KL), 67.4 when matching the direction of the hidden state (cosine). The worst run goes from 47 to 65.
+- Same starting weights and data order in every row: the two runs that failed alone reach 68% when they learn the teacher's probabilities.
+- One caveat: matching the raw hidden state (L2) also failed once, at 30%. Match the probabilities, or the cosine of the hidden state.
+- The teacher scores 75.6, so the smallest student stays 8 to 9 points below it, at 1/377 of the size.
+
+**Why here:** The case where distillation clearly works. It is the result of Part 2.
+
+### 18. With the teacher, every small run is right 94-98% of the time near contact; alone, two stall at 63-70%.
+
+*Folder: `slides/18_distill_over_the_reach/` · about 0.8 min*
+
+**Show**
+
+- `distill_h4_over_reach.png`: left panel first, then the right panel
+
+**Say**
+
+- Same axis as the main result: percent of the reach completed, hard samples, unseen people. Dashed: the full teacher.
+- Left, trained alone: two of the five runs never catch up. At 90% of the reach they are right 70% and 63% of the time, where the teacher is at 99%.
+- Right, with the teacher: the five runs lie on top of each other and follow the teacher's shape, 94 to 98% at 90% of the reach.
+- What being 377 times smaller still costs is mostly mid-reach: at half-reach the student is at 67% (mean of five runs) against 83% for the teacher.
+
+**Why here:** Shows what the failure looks like on the axis the audience already knows, and where the small model still loses.
+
 ---
 
 ## Worked examples
@@ -315,6 +375,8 @@ More stills and clips, sorted into early, typical and late decisions: [`../docs/
 | How did you get from the first version to this? | `journey_generations.png`, `journey_resampling_pool.png` | Every step was chosen by cross-validation inside the training subjects. |
 | When is a reach decided for good? | `time_decided_for_good.png` | Half of the reaches by 22% of the motion with two cameras, by about a third with one. |
 | Do the objects come from a detector? | none | No. Positions come from the dataset. This is the stated limitation and the next ablation. |
+| Part 2: does the teacher help bigger students? | `distill_sizes.png` | No. From 2,106 parameters up, the student alone is within a point of the one taught with KL, and at 21K parameters it matches the full model (75.1 against 75.6). |
+| Part 2: does it work for the other inputs? | `distill_h4_inputs.png` | Only the two-camera student collapses without a teacher (+6.9 points with one); for the one-camera and RGB-D inputs the teacher changes the smallest students by -0.2 to +0.8. |
 
 ---
 
